@@ -589,6 +589,18 @@ struct WorkoutInProgressView: View {
                     calcPercentCompleted()
                     startDate = Date()
                 }
+                // Recompute % whenever the workout's total set count
+                // changes — covers in-workout exercise add/delete (via
+                // the bottom-toolbar + button or ExerciseOptionsSheet
+                // delete) AND set add/delete inside an existing
+                // exercise's editor. Without this, completing a set is
+                // the only trigger that refreshes the displayed %, so
+                // adding a new exercise mid-workout left the percentage
+                // stuck at its pre-add value until the next set tap.
+                .onChange(of: totalSetCount) { _, _ in
+                    calcPercentCompleted()
+                    updateLiveActivity()
+                }
             }
             
             if !shouldShowWorkout {
@@ -1198,6 +1210,14 @@ extension WorkoutInProgressView {
     }
 
     
+    /// Sum of set counts across every exercise in the active plan.
+    /// Watched by `.onChange` so the percent display refreshes on any
+    /// total-changing edit (add/remove exercise, add/remove set within
+    /// an exercise) — not just on set-completion taps.
+    private var totalSetCount: Int {
+        planViewModel.activePlan.exercises.reduce(0) { $0 + $1.sets.count }
+    }
+
     private func calcPercentCompleted() {
         var totalSets = 0
         var completedSets = 0
