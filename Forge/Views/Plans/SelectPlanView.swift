@@ -15,6 +15,14 @@ struct SelectPlanView: View {
     @State private var planToDeleteIndex: Int? = nil
     @State private var showDeleteConfirmation = false
 
+    /// Photos.app-style multi-select for batch sharing. Mutually exclusive
+    /// with `editMode` (entering one exits the other). Tapping the
+    /// top-right toolbar button toggles select mode; tapping a row in
+    /// select mode flips its membership in `selectedPlanIds`. The bottom
+    /// toolbar swaps to a single ShareLink "Share (N)" while active.
+    @State private var isShareSelectMode: Bool = false
+    @State private var selectedPlanIds: Swift.Set<UUID> = []
+
     /// Plan IDs whose row has played the on-appear stagger (mirrors
     /// `CompletedWorkoutsView`'s cascade pattern). Rows render at
     /// opacity 0 + .offset(y: 24) — sliding up from below — until the
@@ -42,6 +50,24 @@ struct SelectPlanView: View {
                   if let index = planViewModel.workoutPlans.firstIndex(where: { $0.id == plan.id }) {
                     let isAppeared = planRowCascadeFinished || appearedPlanIds.contains(plan.id)
                     HStack(spacing:0){
+                        // Leading checkmark indicator. Always in the
+                        // layout — frame width / padding / opacity all
+                        // animate together (driven by the withAnimation
+                        // in toggleShareSelectMode), so the checkmark
+                        // fades in while the row content smoothly
+                        // shrinks to make room.
+                        Image(systemName: selectedPlanIds.contains(plan.id)
+                            ? "checkmark.circle.fill"
+                            : "circle")
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: isShareSelectMode ? 22 : 0, height: 22)
+                            .foregroundColor(selectedPlanIds.contains(plan.id)
+                                ? settings.fgColor
+                                : Color.gray.opacity(0.5))
+                            .opacity(isShareSelectMode ? 1 : 0)
+                            .padding(.trailing, isShareSelectMode ? 12 : 0)
+                            .clipped()
                         VStack {
                             VStack {
                                 HStack {
@@ -85,10 +111,6 @@ struct SelectPlanView: View {
                                     .padding(.bottom, 13)
                                 }
                             }
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                startWorkout(at: index)
-                            }
 
 
                             Divider()
@@ -126,6 +148,7 @@ struct SelectPlanView: View {
                                         .padding(.trailing, 2)
                                         .padding(.vertical, 15)
                                 }
+                                .buttonStyle(.borderless)
                             }
                         }
                         .padding(.leading, 5)
@@ -139,33 +162,45 @@ struct SelectPlanView: View {
                     .cornerRadius(15)
                     .opacity(isAppeared ? 1 : 0)
                     .offset(y: isAppeared ? 0 : 24)
-                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                        ShareLink(
-                            item: plan,
-                            preview: SharePreview(
-                                plan.name.isEmpty ? "Workout Plan" : plan.name,
-                                image: WorkoutPlan.sharePreviewImage
-                            )
-                        ) {
-                            Label("Share", systemImage: "square.and.arrow.up")
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        if isShareSelectMode {
+                            toggleSelection(plan.id)
+                        } else {
+                            startWorkout(at: index)
                         }
-                        .tint(.blue)
+                    }
+                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                        if !isShareSelectMode {
+                            ShareLink(
+                                item: plan,
+                                preview: SharePreview(
+                                    plan.name.isEmpty ? "Workout Plan" : plan.name,
+                                    image: WorkoutPlan.sharePreviewImage
+                                )
+                            ) {
+                                Label("Share", systemImage: "square.and.arrow.up")
+                            }
+                            .tint(.blue)
+                        }
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button {
-                            planToDeleteIndex = index
-                            showDeleteConfirmation = true
-                        } label: {
-                            Label("Delete", systemImage: "trash")
+                        if !isShareSelectMode {
+                            Button {
+                                planToDeleteIndex = index
+                                showDeleteConfirmation = true
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                            .tint(.red)
                         }
-                        .tint(.red)
                     }
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 13, leading: 20, bottom: 13, trailing: 20))
                   }
                 }
-                .onMove(perform: planViewModel.movePlan)
+                .onMove(perform: isShareSelectMode ? nil : planViewModel.movePlan)
 
                 // Bottom spacing to clear the toolbar
                 Color.clear
@@ -194,53 +229,78 @@ struct SelectPlanView: View {
             VStack {
                 Spacer()
 
-                // Bottom toolbar
+                // Bottom toolbar — swaps content based on mode
                 HStack {
                     Spacer()
 
-                    // NEW BUTTON
-                    Button(action: {
-                        // set activePlan to a new plan
-                        planViewModel.activePlan = WorkoutPlan()
-                        planViewModel.activePlanMode = .add
-                        self.planEditorIsPresented = true
-                    }) {
-                        HStack {
-                            Image(systemName: "plus.circle.fill")
-                                .resizable()
-                                .frame(width: 16, height: 16)
-                                .padding(.trailing, 3)
-                            Text("New")
-                                .font(.system(size: 20))
+                    if isShareSelectMode {
+                        // SHARE (N) BUTTON — bundled batch ShareLink
+                        ShareLink(
+                            item: WorkoutPlanBatch(
+                                plans: planViewModel.workoutPlans.filter {
+                                    selectedPlanIds.contains($0.id)
+                                }
+                            ),
+                            preview: SharePreview(
+                                "\(selectedPlanIds.count) Workout Plan\(selectedPlanIds.count == 1 ? "" : "s")",
+                                image: WorkoutPlan.sharePreviewImage
+                            )
+                        ) {
+                            HStack {
+                                Image(systemName: "square.and.arrow.up")
+                                    .resizable()
+                                    .frame(width: 16, height: 18)
+                                    .padding(.trailing, 3)
+                                Text("Share (\(selectedPlanIds.count))")
+                                    .font(.system(size: 20))
+                            }
+                            .fontWeight(.bold)
+                            .foregroundColor(selectedPlanIds.isEmpty
+                                ? Color.gray.opacity(0.5)
+                                : settings.fgColor)
                         }
-                        .fontWeight(.bold)
-                        .foregroundColor(settings.fgColor)
-                    }
-                    .fullScreenCover(isPresented: $planEditorIsPresented) {
-                        PlanEditorView()
-                            .environment(\.colorScheme, .dark)
-                    }
+                        .disabled(selectedPlanIds.isEmpty)
+                    } else {
+                        // NEW BUTTON
+                        Button(action: {
+                            // set activePlan to a new plan
+                            planViewModel.activePlan = WorkoutPlan()
+                            planViewModel.activePlanMode = .add
+                            self.planEditorIsPresented = true
+                        }) {
+                            HStack {
+                                Image(systemName: "plus.circle.fill")
+                                    .resizable()
+                                    .frame(width: 16, height: 16)
+                                    .padding(.trailing, 3)
+                                Text("New")
+                                    .font(.system(size: 20))
+                            }
+                            .fontWeight(.bold)
+                            .foregroundColor(settings.fgColor)
+                        }
 
-                    Spacer()
+                        Spacer()
 
-                    // REORDER BUTTON
-                    Button(action: {
-                        withAnimation {
-                            editMode = editMode == .active ? .inactive : .active
+                        // REORDER BUTTON
+                        Button(action: {
+                            withAnimation {
+                                editMode = editMode == .active ? .inactive : .active
+                            }
+                        }) {
+                            HStack {
+                                Image(systemName: editMode == .active
+                                    ? "checkmark.circle.fill"
+                                    : "arrow.up.arrow.down.circle.fill")
+                                    .resizable()
+                                    .frame(width: 16, height: 16)
+                                    .padding(.trailing, 3)
+                                Text(editMode == .active ? "Done" : "Order")
+                                    .font(.system(size: 20))
+                            }
+                            .fontWeight(.bold)
+                            .foregroundColor(settings.fgColor)
                         }
-                    }) {
-                        HStack {
-                            Image(systemName: editMode == .active
-                                ? "checkmark.circle.fill"
-                                : "arrow.up.arrow.down.circle.fill")
-                                .resizable()
-                                .frame(width: 16, height: 16)
-                                .padding(.trailing, 3)
-                            Text(editMode == .active ? "Done" : "Order")
-                                .font(.system(size: 20))
-                        }
-                        .fontWeight(.bold)
-                        .foregroundColor(settings.fgColor)
                     }
 
                     Spacer()
@@ -249,10 +309,31 @@ struct SelectPlanView: View {
                 .padding(.bottom, 10)
                 .background(BlurView(style: .systemChromeMaterial))
             }
+            // .fullScreenCover(isPresented:) for the plan editor stays on
+            // the ZStack so it works regardless of which bottom-toolbar
+            // variant is currently rendering.
+            .fullScreenCover(isPresented: $planEditorIsPresented) {
+                PlanEditorView()
+                    .environment(\.colorScheme, .dark)
+            }
         }
         .background(.black)
         .navigationBarTitle(Text("Select Plan"))
         .navigationBarTitleTextColor(settings.fgColor)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: { toggleShareSelectMode() }) {
+                    if isShareSelectMode {
+                        Text("Cancel")
+                            .foregroundColor(settings.fgColor)
+                            .fontWeight(.semibold)
+                    } else {
+                        Image(systemName: "square.and.arrow.up")
+                            .foregroundColor(settings.fgColor)
+                    }
+                }
+            }
+        }
         .ignoresSafeArea(.all, edges: .bottom)
         .onAppear {
             triggerPlanRowCascade()
@@ -317,6 +398,32 @@ private extension SelectPlanView {
         planViewModel.activePlanMode = .edit
         planViewModel.activePlanIndex = index
         planEditorIsPresented = true
+    }
+
+    /// Enter / exit share-select mode. Mutually exclusive with reorder
+    /// edit mode — entering one clears the other so the bottom toolbar
+    /// and gestures aren't fighting over the same row interactions.
+    func toggleShareSelectMode() {
+        // 0.35s reads as deliberate for a layout-shifting toggle —
+        // animationQuick (0.2) feels abrupt when the row content has
+        // to shrink AND the checkmarks have to fade in simultaneously.
+        withAnimation(.easeInOut(duration: 0.35)) {
+            if isShareSelectMode {
+                isShareSelectMode = false
+                selectedPlanIds.removeAll()
+            } else {
+                isShareSelectMode = true
+                editMode = .inactive
+            }
+        }
+    }
+
+    func toggleSelection(_ planId: UUID) {
+        if selectedPlanIds.contains(planId) {
+            selectedPlanIds.remove(planId)
+        } else {
+            selectedPlanIds.insert(planId)
+        }
     }
 }
 

@@ -342,6 +342,82 @@ final class PlanViewModelTests {
         #expect(vm.workoutPlans.first?.fingerprint == expectedFingerprint)
     }
 
+    // MARK: - importPlans (batch)
+
+    @Test func importPlansAppendsEachAndPersistsOnce() {
+        let vm = PlanViewModel(mockPlans: [], userDefaults: testDefaults)
+        let exA = Exercise(
+            name: "Bench Press",
+            sets: [Forge.Set(weight: 100, reps: 10, tillFailure: false, completed: false)]
+        )
+        let exB = Exercise(
+            name: "Squat",
+            sets: [Forge.Set(weight: 200, reps: 5, tillFailure: false, completed: false)]
+        )
+        let planA = WorkoutPlan(name: "Push", exercises: [exA])
+        let planB = WorkoutPlan(name: "Legs", exercises: [exB])
+
+        vm.importPlans([planA, planB])
+
+        #expect(vm.workoutPlans.count == 2)
+        #expect(vm.workoutPlans.map(\.name) == ["Push", "Legs"])
+        #expect(vm.lastBatchImportCount == 2)
+
+        // Reload via a fresh VM to confirm savePlans was actually called.
+        let reloaded = PlanViewModel(userDefaults: testDefaults)
+        #expect(reloaded.workoutPlans.count == 2)
+        #expect(reloaded.workoutPlans.map(\.name) == ["Push", "Legs"])
+    }
+
+    @Test func importPlansAutoSuffixesNameCollisions() {
+        let exercise = Exercise(
+            name: "Bench Press",
+            sets: [Forge.Set(weight: 100, reps: 10, tillFailure: false, completed: false)]
+        )
+        // Pre-seed an existing "Push Day" plan so the first incoming
+        // "Push Day" collides with it, the second collides with both.
+        let existing = WorkoutPlan(name: "Push Day", exercises: [exercise])
+        let vm = PlanViewModel(mockPlans: [existing], userDefaults: testDefaults)
+
+        let incomingA = WorkoutPlan(name: "Push Day", exercises: [exercise])
+        let incomingB = WorkoutPlan(name: "Push Day", exercises: [exercise])
+        vm.importPlans([incomingA, incomingB])
+
+        #expect(vm.workoutPlans.count == 3)
+        let names = vm.workoutPlans.map(\.name)
+        #expect(names[0] == "Push Day")
+        // uniqueName(for:) generates "Push Day (1)" and "Push Day (2)"
+        // for the two collisions.
+        #expect(names.contains("Push Day (1)"))
+        #expect(names.contains("Push Day (2)"))
+    }
+
+    @Test func importPlansPreservesIncomingLineageIds() {
+        let vm = PlanViewModel(mockPlans: [], userDefaults: testDefaults)
+        let exercise = Exercise(
+            name: "Bench Press",
+            sets: [Forge.Set(weight: 100, reps: 10, tillFailure: false, completed: false)]
+        )
+        let lid1 = UUID()
+        let lid2 = UUID()
+        var planA = WorkoutPlan(name: "A", exercises: [exercise])
+        planA.lineageId = lid1
+        var planB = WorkoutPlan(name: "B", exercises: [exercise])
+        planB.lineageId = lid2
+
+        vm.importPlans([planA, planB])
+
+        #expect(vm.workoutPlans[0].lineageId == lid1)
+        #expect(vm.workoutPlans[1].lineageId == lid2)
+    }
+
+    @Test func importPlansEmptyArrayIsNoOp() {
+        let vm = PlanViewModel(mockPlans: [], userDefaults: testDefaults)
+        vm.importPlans([])
+        #expect(vm.workoutPlans.isEmpty)
+        #expect(vm.lastBatchImportCount == nil)
+    }
+
     // MARK: - Migration (lineageId / fingerprint backfill)
 
     /// Test-only mirror used to encode plan blobs that lack the new identity

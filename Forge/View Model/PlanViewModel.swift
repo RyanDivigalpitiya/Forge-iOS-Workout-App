@@ -16,6 +16,12 @@ class PlanViewModel: ObservableObject {
     /// briefly, and clears.
     @Published var lastAutoImportedPlanName: String? = nil
 
+    /// One-shot signal for the post-batch-import toast (from a received
+    /// `.forgeplanbatch` file). Set by `importPlans(_:)`; the destination
+    /// view reads the count, displays a "N plans imported successfully"
+    /// banner, and clears.
+    @Published var lastBatchImportCount: Int? = nil
+
     private let userDefaults: UserDefaults
 
     init(userDefaults: UserDefaults = .standard) {
@@ -103,12 +109,41 @@ extension PlanViewModel {
     // / set) so repeated imports of the same source never collide in the local
     // list, and auto-suffixes the name on collision.
     func importPlan(_ plan: WorkoutPlan) {
+        let sanitized = sanitizeForImport(plan)
+        Log.debug("[importPlan] storing \"\(sanitized.name)\" fp=\(sanitized.fingerprint?.prefix(12) ?? "nil") lid=\(sanitized.lineageId?.uuidString.prefix(8) ?? "nil") (incoming had fp=\(plan.fingerprint?.prefix(12) ?? "nil") lid=\(plan.lineageId?.uuidString.prefix(8) ?? "nil"))")
+        workoutPlans.append(sanitized)
+        savePlans()
+    }
+
+    // Batch-imports plans from a `.forgeplanbatch` file. Each plan goes
+    // through the same sanitization as `importPlan(_:)`, and the toast
+    // signal `lastBatchImportCount` is set so `CompletedWorkoutsView` can
+    // surface a "N plans imported successfully" banner. Calls `savePlans()`
+    // exactly once at the end (vs N times if we just looped `importPlan`).
+    // Auto-suffixing handles collisions both with existing plans AND
+    // collisions WITHIN the incoming batch (e.g. two plans both named
+    // "Push Day") — `uniqueName(for:)` reads the live `workoutPlans` and
+    // each sanitized plan is appended before the next one is processed.
+    func importPlans(_ plans: [WorkoutPlan]) {
+        guard !plans.isEmpty else { return }
+        for plan in plans {
+            let sanitized = sanitizeForImport(plan)
+            Log.debug("[importPlans] storing \"\(sanitized.name)\" fp=\(sanitized.fingerprint?.prefix(12) ?? "nil") lid=\(sanitized.lineageId?.uuidString.prefix(8) ?? "nil")")
+            workoutPlans.append(sanitized)
+        }
+        savePlans()
+        lastBatchImportCount = plans.count
+    }
+
+    // Per-plan sanitization shared by `importPlan` and `importPlans`.
+    // Regenerates UUIDs (plan / exercise / set), clears `completed` and
+    // `lastCompleted`, preserves incoming `lineageId` (mints if absent for
+    // backward-compat with pre-Phase-C exports), auto-suffixes name on
+    // collision, refreshes fingerprint.
+    private func sanitizeForImport(_ plan: WorkoutPlan) -> WorkoutPlan {
         var sanitized = plan
         sanitized.id = UUID()
         sanitized.lastCompleted = nil
-        // Preserve incoming lineageId so future collab matches recognize this
-        // plan as descended from the same source. Mint fresh only if absent
-        // (e.g. .forgeplan files exported before this field existed).
         if sanitized.lineageId == nil {
             sanitized.lineageId = UUID()
         }
@@ -123,9 +158,7 @@ extension PlanViewModel {
         }
         sanitized.name = uniqueName(for: sanitized.name)
         sanitized.refreshFingerprint()
-        Log.debug("[importPlan] storing \"\(sanitized.name)\" fp=\(sanitized.fingerprint?.prefix(12) ?? "nil") lid=\(sanitized.lineageId?.uuidString.prefix(8) ?? "nil") (incoming had fp=\(plan.fingerprint?.prefix(12) ?? "nil") lid=\(plan.lineageId?.uuidString.prefix(8) ?? "nil"))")
-        workoutPlans.append(sanitized)
-        savePlans()
+        return sanitized
     }
 
     // One-shot backfill for plans loaded from UserDefaults that predate the

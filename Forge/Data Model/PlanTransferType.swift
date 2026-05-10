@@ -4,6 +4,20 @@ import UniformTypeIdentifiers
 
 extension UTType {
     static let forgePlan = UTType(exportedAs: "Ryan-Div.Forge.workoutPlan")
+    static let forgePlanBatch = UTType(exportedAs: "Ryan-Div.Forge.workoutPlanBatch")
+}
+
+/// Wire format for sharing multiple plans in a single AirDrop / Messages
+/// action. JSON-encoded; `version` is forward-compat insurance so a future
+/// reader can refuse / migrate older payloads.
+struct WorkoutPlanBatch: Codable {
+    let version: Int
+    let plans: [WorkoutPlan]
+
+    init(plans: [WorkoutPlan]) {
+        self.version = 1
+        self.plans = plans
+    }
 }
 
 extension WorkoutPlan {
@@ -35,6 +49,26 @@ extension WorkoutPlan: Transferable {
         FileRepresentation(importedContentType: .forgePlan) { received in
             let data = try Data(contentsOf: received.file)
             return try JSONDecoder().decode(WorkoutPlan.self, from: data)
+        }
+    }
+}
+
+extension WorkoutPlanBatch: Transferable {
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .forgePlanBatch) { batch in
+            let data = try JSONEncoder().encode(batch)
+            let count = batch.plans.count
+            let fileBase = "Plans (\(count))"
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent(fileBase)
+                .appendingPathExtension("forgeplanbatch")
+            try data.write(to: url, options: .atomic)
+            return SentTransferredFile(url)
+        }
+
+        FileRepresentation(importedContentType: .forgePlanBatch) { received in
+            let data = try Data(contentsOf: received.file)
+            return try JSONDecoder().decode(WorkoutPlanBatch.self, from: data)
         }
     }
 }

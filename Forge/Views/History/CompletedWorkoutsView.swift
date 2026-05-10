@@ -212,6 +212,17 @@ struct CompletedWorkoutsView: View {
                     )
                     .padding(.top, 8)
                     .transition(.move(edge: .top).combined(with: .opacity))
+            } else if let count = planViewModel.lastBatchImportCount {
+                Text("\(count) plan\(count == 1 ? "" : "s") imported successfully")
+                    .font(.callout.weight(.semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(
+                        Capsule().fill(settings.darkGray)
+                    )
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
         .onChange(of: planViewModel.lastAutoImportedPlanName) { _, newValue in
@@ -219,6 +230,14 @@ struct CompletedWorkoutsView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) {
                 withAnimation(.easeOut(duration: settings.animationStandard)) {
                     planViewModel.lastAutoImportedPlanName = nil
+                }
+            }
+        }
+        .onChange(of: planViewModel.lastBatchImportCount) { _, newValue in
+            guard newValue != nil else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) {
+                withAnimation(.easeOut(duration: settings.animationStandard)) {
+                    planViewModel.lastBatchImportCount = nil
                 }
             }
         }
@@ -328,6 +347,10 @@ struct CompletedWorkoutsView: View {
     }
 
     private func handleIncomingURL(_ url: URL) {
+        if url.pathExtension.lowercased() == "forgeplanbatch" {
+            importIncomingPlanBatch(from: url)
+            return
+        }
         if url.pathExtension.lowercased() == "forgeplan" {
             importIncomingPlan(from: url)
             return
@@ -340,6 +363,24 @@ struct CompletedWorkoutsView: View {
                 joinerConnectingActive = true
             }
         }
+    }
+
+    private func importIncomingPlanBatch(from url: URL) {
+        guard url.pathExtension.lowercased() == "forgeplanbatch" else { return }
+        let needsScopedAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if needsScopedAccess {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        guard
+            let data = try? Data(contentsOf: url),
+            let batch = try? JSONDecoder().decode(WorkoutPlanBatch.self, from: data)
+        else {
+            Log.debug("Failed to decode shared plan batch at \(url.lastPathComponent)")
+            return
+        }
+        planViewModel.importPlans(batch.plans)
     }
 
     private func importIncomingPlan(from url: URL) {
