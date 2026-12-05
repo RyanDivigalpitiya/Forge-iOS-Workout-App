@@ -252,8 +252,8 @@ struct WorkoutInProgressView: View {
         NavigationStack {
             workoutRoot
                 .toolbar { columnToolbar }
-                .toolbarVisibility(usesSystemToolbar ? .automatic : .hidden, for: .navigationBar)
-                .toolbarVisibility(usesSystemToolbar ? .automatic : .hidden, for: .bottomBar)
+                .toolbarVisibility(showsSystemToolbar ? .automatic : .hidden, for: .navigationBar)
+                .toolbarVisibility(showsSystemToolbar ? .automatic : .hidden, for: .bottomBar)
         }
         // The whole window: the measured size plus its safe-area insets (a
         // background that ignores the safe area still reports the inset size
@@ -273,9 +273,13 @@ struct WorkoutInProgressView: View {
     /// Order follows Apple's column rules: End (or Skip Rest), then the
     /// prominent Done, then Invite at the top; Add and Edit at the bottom.
     /// In horizontal bars Add and Edit keep their words.
+    /// Not during the 3-2-1 countdown: the workout's controls appear with
+    /// the workout, as the custom bars always did.
+    private var showsSystemToolbar: Bool { usesSystemToolbar && shouldShowWorkout }
+
     @ToolbarContentBuilder
     private var columnToolbar: some ToolbarContent {
-        if usesSystemToolbar {
+        if showsSystemToolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button {
                     if timerEnabled {
@@ -288,6 +292,9 @@ struct WorkoutInProgressView: View {
                           systemImage: timerEnabled ? "xmark" : "chevron.left")
                 }
                 .tint(settings.fgColor)
+                // The rest of the screen is disabled while the finish
+                // confetti plays; toolbar items sit outside that scope.
+                .disabled(isWorkoutDone)
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button {
@@ -297,6 +304,7 @@ struct WorkoutInProgressView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(settings.fgColor)
+                .disabled(isWorkoutDone)
             }
             if sessionClient.sessionId == nil || sessionClient.peerExitInfo != nil {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -304,7 +312,7 @@ struct WorkoutInProgressView: View {
                         Label("Workout with a Friend", systemImage: "person.2.fill")
                     }
                     .tint(settings.fgColor)
-                    .disabled(timerEnabled)
+                    .disabled(timerEnabled || isWorkoutDone)
                 }
             }
             if barsAreVertical {
@@ -313,12 +321,12 @@ struct WorkoutInProgressView: View {
                         Label("Add Exercise", systemImage: "plus")
                     }
                     .tint(settings.fgColor)
-                    .disabled(timerEnabled)
+                    .disabled(timerEnabled || isWorkoutDone)
                     Button(action: presentReorderDelete) {
                         Label("Edit Exercises", systemImage: "arrow.up.arrow.down")
                     }
                     .tint(settings.fgColor)
-                    .disabled(timerEnabled)
+                    .disabled(timerEnabled || isWorkoutDone)
                 }
             } else {
                 // Horizontal bars may hold custom labels; keep the words.
@@ -331,7 +339,7 @@ struct WorkoutInProgressView: View {
                         .font(.system(size: 18, weight: .bold))
                         .foregroundColor(settings.fgColor)
                     }
-                    .disabled(timerEnabled)
+                    .disabled(timerEnabled || isWorkoutDone)
                     .opacity(timerEnabled ? 0.35 : 1)
                     Button(action: presentReorderDelete) {
                         HStack(spacing: 6) {
@@ -341,7 +349,7 @@ struct WorkoutInProgressView: View {
                         .font(.system(size: 18, weight: .bold))
                         .foregroundColor(settings.fgColor)
                     }
-                    .disabled(timerEnabled)
+                    .disabled(timerEnabled || isWorkoutDone)
                     .opacity(timerEnabled ? 0.35 : 1)
                 }
             }

@@ -298,7 +298,11 @@ struct CompletedWorkoutsView: View {
                 .readingFold(into: $fold)
             }
             .onAppear { selectNewestIfNeeded() }
-            .onChange(of: completedWorkoutsViewModel.completedWorkouts.map(\.id)) { _, _ in
+            .onChange(of: completedWorkoutsViewModel.completedWorkouts.map(\.id)) { oldIds, newIds in
+                // A workout just finished (or was imported): show it.
+                if newIds.count > oldIds.count, let newest = completedWorkoutsViewModel.completedWorkouts.last {
+                    selectedWorkoutId = newest.id
+                }
                 selectNewestIfNeeded()
             }
         } else {
