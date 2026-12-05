@@ -37,6 +37,7 @@ struct PlanEditorView: View {
     }
 
     @EnvironmentObject var settings: GlobalSettings
+    @Environment(\.forgeBarsAreVertical) private var barsAreVertical
     let bgColor = GlobalSettings.shared.bgColor // background colour
     let darkGray = GlobalSettings.shared.editorDarkGray
     let bottomToolbarHeight = GlobalSettings.shared.bottomToolbarHeight // Bottom Toolbar Height
@@ -46,6 +47,100 @@ struct PlanEditorView: View {
 
 
     var body: some View {
+        // A NavigationStack only so the toolbar can live in the iPhone Duo's
+        // side column; elsewhere both bars stay hidden and the custom bottom
+        // panel draws as before.
+        NavigationStack {
+            editorRoot
+                .toolbar { columnToolbar }
+                .toolbarVisibility(barsAreVertical ? .automatic : .hidden, for: .navigationBar)
+                .toolbarVisibility(barsAreVertical ? .automatic : .hidden, for: .bottomBar)
+        }
+    }
+
+    /// Side-column items: Cancel and a prominent Save at the top, New
+    /// Exercise and Order at the bottom. Plain title + symbol only.
+    @ToolbarContentBuilder
+    private var columnToolbar: some ToolbarContent {
+        if barsAreVertical {
+            ToolbarItem(placement: .cancellationAction) {
+                Button {
+                    isPlanNameFocused = false
+                    dismiss()
+                } label: {
+                    Label("Cancel", systemImage: "xmark")
+                }
+                .tint(settings.fgColor)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(action: savePlan) {
+                    Label(isDoneCheckMarkVisible ? "Saved" : "Save",
+                          systemImage: "checkmark")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(settings.fgColor)
+                .disabled(planViewModel.activePlanIsReadOnly || isSaveDisabled)
+            }
+            ToolbarItemGroup(placement: .bottomBar) {
+                Button(action: presentNewExercise) {
+                    Label("New Exercise", systemImage: "plus")
+                }
+                .tint(settings.fgColor)
+                .disabled(planViewModel.activePlanIsReadOnly)
+                Button(action: toggleOrderMode) {
+                    Label(editMode == .active ? "Done Ordering" : "Order Exercises",
+                          systemImage: editMode == .active ? "checkmark.circle" : "arrow.up.arrow.down")
+                }
+                .tint(settings.fgColor)
+                .disabled(planViewModel.activePlanIsReadOnly)
+            }
+        }
+    }
+
+    private func presentNewExercise() {
+        // bring up Exercise Editor View
+        isPlanNameFocused = false
+        exerciseViewModel.activeExerciseMode = .add
+        exerciseViewModel.activeExercise = Exercise()
+        exerciseEditorIsPresented = true
+    }
+
+    private func toggleOrderMode() {
+        isPlanNameFocused = false
+        withAnimation {
+            editMode = editMode == .active ? .inactive : .active
+        }
+    }
+
+    private func savePlan() {
+        isPlanNameFocused = false
+        guard let validName = Validation.trimmedName(planViewModel.activePlan.name) else { return }
+        planViewModel.activePlan.name = validName
+        if planViewModel.activePlanMode == .add {
+            planViewModel.workoutPlans.append(planViewModel.activePlan)
+            planViewModel.savePlans()
+        } else if planViewModel.activePlanMode == .edit
+               || (planViewModel.activePlanMode == .preview && !planViewModel.activePlanIsReadOnly) {
+            if planViewModel.workoutPlans.indices.contains(planViewModel.activePlanIndex) {
+                planViewModel.workoutPlans[planViewModel.activePlanIndex] = planViewModel.activePlan
+                planViewModel.savePlans()
+            }
+        }
+
+
+        let generator = UINotificationFeedbackGenerator()
+        generator.prepare()
+        generator.notificationOccurred(.success)
+
+        withAnimation(.easeInOut(duration: settings.animationSlow)) {
+            isDoneCheckMarkVisible = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            dismiss()
+        }
+    }
+
+    private var editorRoot: some View {
         ZStack {
 
             // TITLE + PLAN NAMEFIELD + LIST OF EXERCISES
@@ -179,7 +274,7 @@ struct PlanEditorView: View {
 
                     // Bottom spacing to clear the toolbar
                     Color.clear
-                        .frame(height: 130)
+                        .frame(height: barsAreVertical ? 24 : 130)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets())
@@ -202,9 +297,15 @@ struct PlanEditorView: View {
 
                 Spacer()
             }
+            // On the iPhone Duo's inner display (951pt wide open) the
+            // exercise cards would stretch edge to edge; keep a readable
+            // column. No effect on iPhone widths.
+            .frame(maxWidth: 720)
 
 
-            // BOTTOM TOOLBAR
+            // BOTTOM TOOLBAR (custom; in the side column these are toolbar
+            // items instead and a custom bar would stay stuck at the bottom)
+            if !barsAreVertical {
             VStack {
                 Spacer()
 
@@ -212,13 +313,7 @@ struct PlanEditorView: View {
                 VStack {
                     // ADD EXERCISE BUTTON
                     HStack {
-                        Button(action: {
-                            // bring up Exercise Editor View
-                            isPlanNameFocused = false
-                            exerciseViewModel.activeExerciseMode = .add
-                            exerciseViewModel.activeExercise = Exercise()
-                            self.exerciseEditorIsPresented = true
-                        }) {
+                        Button(action: presentNewExercise) {
                             HStack {
                                 Image(systemName: "plus.circle.fill")
                                 Text("New Exercise").fontWeight(.bold)
@@ -255,33 +350,7 @@ struct PlanEditorView: View {
                         Spacer()
 
                         // SAVE BUTTON ////////////////////
-                        Button(action: {
-                            isPlanNameFocused = false
-                            guard let validName = Validation.trimmedName(planViewModel.activePlan.name) else { return }
-                            planViewModel.activePlan.name = validName
-                            if planViewModel.activePlanMode == .add {
-                                planViewModel.workoutPlans.append(planViewModel.activePlan)
-                                planViewModel.savePlans()
-                            } else if planViewModel.activePlanMode == .edit
-                                   || (planViewModel.activePlanMode == .preview && !planViewModel.activePlanIsReadOnly) {
-                                if planViewModel.workoutPlans.indices.contains(planViewModel.activePlanIndex) {
-                                    planViewModel.workoutPlans[planViewModel.activePlanIndex] = planViewModel.activePlan
-                                    planViewModel.savePlans()
-                                }
-                            }
-
-
-                            let generator = UINotificationFeedbackGenerator()
-                            generator.prepare()
-                            generator.notificationOccurred(.success)
-
-                            withAnimation(.easeInOut(duration: settings.animationSlow)) {
-                                isDoneCheckMarkVisible = true
-                            }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                                dismiss()
-                            }
-                        }) {
+                        Button(action: savePlan) {
                             ZStack{
                                 HStack {
                                     Text(planViewModel.activePlanIsReadOnly ? "View Only" : "Save")
@@ -311,12 +380,7 @@ struct PlanEditorView: View {
                         Spacer()
 
                         // REORDER BUTTON
-                        Button(action: {
-                            isPlanNameFocused = false
-                            withAnimation {
-                                editMode = editMode == .active ? .inactive : .active
-                            }
-                        }) {
+                        Button(action: toggleOrderMode) {
                             Text(editMode == .active ? "Done" : "Order")
                                 .font(.headline)
                                 .frame(width: 55)
@@ -336,17 +400,20 @@ struct PlanEditorView: View {
                 .background(BlurView(style: .systemUltraThinMaterial))
             }
             .edgesIgnoringSafeArea(.bottom)
+            }
 
             if planViewModel.activePlan.exercises.count == 0 && !planViewModel.activePlanIsReadOnly {
                 VStack {
                     HStack {
                         Text("Tap")
-                        Image(systemName: "plus.circle.fill")
+                        Image(systemName: barsAreVertical ? "plus" : "plus.circle.fill")
                         Text("New Exercise").fontWeight(.bold)
                         Text("to add exercises")
                     }
                     .padding(.bottom, 10)
-                    Image(systemName: "arrow.down")
+                    // In the side column New Exercise is at its bottom, to
+                    // the right of the content.
+                    Image(systemName: barsAreVertical ? "arrow.down.right" : "arrow.down")
                 }
                 .foregroundColor(darkGray)
             }
