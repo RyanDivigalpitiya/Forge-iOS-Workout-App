@@ -574,7 +574,10 @@ struct WorkoutInProgressView: View {
                         .opacity(scrollViewVisible ? 1 : (isRegularWidth ? 0.7 : 0.5))
                         .disabled(isScrollViewDisabled)
                     }
-                    .scaleEffect(scrollViewScaleEffect)
+                    // Regular width never shrinks the list for a rest; this
+                    // also undoes a shrink carried over when the iPhone Duo
+                    // is opened mid-rest.
+                    .scaleEffect(isRegularWidth && isWorkoutOpacityFull ? 1 : scrollViewScaleEffect)
                     
                     // Top Toolbar
                     VStack(spacing:0) {
