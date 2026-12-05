@@ -409,6 +409,7 @@ struct WorkoutInProgressView: View {
                                                     .padding(.top,5)
                                                     .padding(.trailing, 8)
                                             }
+                                            .accessibilityLabel("Options for \(planViewModel.activePlan.exercises[exerciseIndex].name)")
 
                                         }
                                         
@@ -872,15 +873,24 @@ struct WorkoutInProgressView: View {
         // It used to be attached once per exercise card plus once in the
         // bottom toolbar, all bound to the same flag; the toolbar's copy
         // also vanished with the bar in the iPhone Duo's side column.
-        .sheet(isPresented: $exerciseEditorIsPresented) {
-            ExerciseEditorView(focusNameOnAppear: focusNameFieldOnEdit)
-                .environment(\.colorScheme, .dark)
-        }
-        .sheet(isPresented: $reorderDeleteViewPresented) {
-            ReorderDeleteView(mode: .exercise)
-                .presentationDetents([.medium, .large], selection: $reorderDetent)
-                .environment(\.colorScheme, .dark)
-        }
+        // Each sheet sits on its own background view: chained onto the
+        // sheets above, they never presented (CLAUDE.md: two presentations
+        // of the same flavor on one view conflict).
+        .background(
+            Color.clear
+                .sheet(isPresented: $exerciseEditorIsPresented) {
+                    ExerciseEditorView(focusNameOnAppear: focusNameFieldOnEdit)
+                        .environment(\.colorScheme, .dark)
+                }
+        )
+        .background(
+            Color.clear
+                .sheet(isPresented: $reorderDeleteViewPresented) {
+                    ReorderDeleteView(mode: .exercise)
+                        .presentationDetents([.medium, .large], selection: $reorderDetent)
+                        .environment(\.colorScheme, .dark)
+                }
+        )
         .onAppear {
             // Broadcast my starting position so the peer's avatar column
             // shows me at the first incomplete set right away.

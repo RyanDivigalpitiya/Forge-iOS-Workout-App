@@ -47,3 +47,16 @@ extension View {
         #endif
     }
 }
+
+extension View {
+    /// Reads this view's width into `width` as it lays out. For layouts
+    /// that used to size themselves from UIScreen.main: on iPhone Duo the
+    /// screen is not the window, and sheets on the open Duo are centred and
+    /// narrower than the screen. Attach it to a view whose width does not
+    /// depend on the value read (a sheet's root), or layout can loop.
+    func readingWidth(into width: Binding<CGFloat>) -> some View {
+        onGeometryChange(for: CGFloat.self) { $0.size.width } action: { newWidth in
+            width.wrappedValue = newWidth
+        }
+    }
+}

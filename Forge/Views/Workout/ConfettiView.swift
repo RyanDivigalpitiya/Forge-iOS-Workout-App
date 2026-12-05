@@ -17,6 +17,7 @@ struct ConfettiView: View {
 
     @State private var particles: [Particle] = []
     @State private var startDate: Date = .distantPast
+    @State private var canvasWidth: CGFloat = 0
 
     private let particleCount = 150
     private let totalDuration: TimeInterval = 2.0
@@ -66,6 +67,7 @@ struct ConfettiView: View {
                 .frame(width: geo.size.width, height: geo.size.height)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { canvasWidth = $0 }
         .onChange(of: triggered) { _, new in
             // Particles + startDate get reset every time `triggered` flips
             // back to true. The current call site only flips it once per
@@ -95,7 +97,9 @@ struct ConfettiView: View {
     }
 
     private func generateParticles() {
-        let screenWidth = UIScreen.main.bounds.width
+        // The canvas's own width (the window), not UIScreen.main: on iPhone
+        // Duo the screen is not the window.
+        let screenWidth = canvasWidth
         let half = particleCount / 2
 
         let leftStream = (0..<half).map { _ in

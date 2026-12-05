@@ -53,7 +53,16 @@ struct UpdateWeightSheet: View {
 
     private let feedbackGenerator = UIImpactFeedbackGenerator(style: .light)
 
-    private var screenWidth: CGFloat { UIScreen.main.bounds.width }
+    /// The sheet's own width, measured at its root. The header's side
+    /// columns are 20% of it and the title takes the rest. Not UIScreen.main
+    /// (on iPhone Duo the screen is not the window, and sheets on the open
+    /// Duo are centred and narrower). The title must stay flexible: three
+    /// fixed 20/60/20 columns plus the stack's spacing come out wider than
+    /// the sheet, which then measures wider, and layout never settles.
+    @State private var sheetWidth: CGFloat = 0
+    private var sideColumnWidth: CGFloat? {
+        sheetWidth > 0 ? (0.2 * sheetWidth).rounded(.down) : nil
+    }
 
     private var isEditing: Bool { editingEntry != nil }
 
@@ -118,6 +127,11 @@ struct UpdateWeightSheet: View {
     }
 
     var body: some View {
+        sheetContent
+            .readingWidth(into: $sheetWidth)
+    }
+
+    private var sheetContent: some View {
         // ScrollView wrapper mirrors the gap-free top-toolbar layout from
         // ExerciseEditorView. Scrolling is disabled because the detent is
         // sized to the inner content (no overflow to scroll).
@@ -142,7 +156,7 @@ struct UpdateWeightSheet: View {
                         }
                     }
                 }
-                .frame(width: 0.2 * screenWidth)
+                .frame(width: sideColumnWidth)
 
                 HStack {
                     Text(title)
@@ -152,7 +166,7 @@ struct UpdateWeightSheet: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
-                .frame(width: 0.6 * screenWidth)
+                .frame(maxWidth: .infinity)
 
                 HStack {
                     if !isEditing {
@@ -172,7 +186,7 @@ struct UpdateWeightSheet: View {
                         }
                     }
                 }
-                .frame(width: 0.2 * screenWidth)
+                .frame(width: sideColumnWidth)
             }
             .padding(.top, 20)
 

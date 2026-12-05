@@ -91,9 +91,23 @@ struct ExerciseEditorContent: View {
     let bgColor = GlobalSettings.shared.bgColor // background colour
     let fontTitleSize: CGFloat = 35
     let darkGray = GlobalSettings.shared.editorDarkGray
-    let screenWidth = UIScreen.main.bounds.width
+    /// The sheet's own width, measured at its root. The header's side
+    /// columns are 20% of it and the title takes the rest. Not UIScreen.main
+    /// (on iPhone Duo the screen is not the window, and sheets on the open
+    /// Duo are centred and narrower). The title must stay flexible: three
+    /// fixed 20/60/20 columns plus the stack's spacing come out wider than
+    /// the sheet, which then measures wider, and layout never settles.
+    @State private var sheetWidth: CGFloat = 0
+    private var sideColumnWidth: CGFloat? {
+        sheetWidth > 0 ? (0.2 * sheetWidth).rounded(.down) : nil
+    }
 
     var body: some View {
+        sheetContent
+            .readingWidth(into: $sheetWidth)
+    }
+
+    private var sheetContent: some View {
         VStack {
             ScrollView {
 
@@ -117,7 +131,7 @@ struct ExerciseEditorContent: View {
                             }
                         }
                     }
-                    .frame(width: 0.2*screenWidth)
+                    .frame(width: sideColumnWidth)
 
                     // Title text
                     HStack {
@@ -138,7 +152,7 @@ struct ExerciseEditorContent: View {
                                 .fontWeight(.bold)
                         }
                     }
-                    .frame(width: 0.6*screenWidth)
+                    .frame(maxWidth: .infinity)
 
                     // save button
                     HStack {
@@ -170,7 +184,7 @@ struct ExerciseEditorContent: View {
                         }
                         .disabled(isSaveDisabled)
                     }
-                    .frame(width: 0.2*screenWidth)
+                    .frame(width: sideColumnWidth)
             }
                 .padding(.top,15)
 
