@@ -37,73 +37,24 @@ struct CompletedWorkoutsView: View {
     @EnvironmentObject var settings: GlobalSettings
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.forgeBarsAreVertical) private var barsAreVertical
+
+    /// Regular width (the iPhone Duo's inner display): the selected past
+    /// workout shows beside the list instead of in a sheet.
+    @State private var selectedWorkoutId: UUID?
+
+    private var showsDetailBeside: Bool { horizontalSizeClass == .regular }
 
     let bgColor = GlobalSettings.shared.bgColor // background colour
     
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(completedWorkoutsViewModel.completedWorkouts.indices.reversed(), id: \.self) { completedWorkoutIndex in
-
-                    let isAppeared = rowCascadeFinished || appearedRowIndices.contains(completedWorkoutIndex)
-
-                    Button(action: {
-                        completedWorkoutsViewModel.activePlan = completedWorkoutsViewModel.completedWorkouts[completedWorkoutIndex]
-                        historyViewIsPresented = true
-                    }) {
-                        let completedWorkout = completedWorkoutsViewModel.completedWorkouts[completedWorkoutIndex]
-                        VStack(alignment: .leading, spacing: 0) {
-                            HStack {
-                                Text(completedWorkoutsViewModel.numberOfDaysString(from: completedWorkout.dateCompleted))
-                            }
-                            .font(.subheadline)
-                            .fontWeight(.bold)
-                            .foregroundColor(.white)
-                            .padding(.bottom, 2)
-
-
-                            Text(completedWorkout.workout.name)
-                                .font(.title)
-                                .fontWeight(.bold)
-                                .foregroundColor(settings.fgColor)
-                                .padding(.top, 3)
-                                .padding(.bottom, 9)
-
-                            HStack {
-                                Image(systemName: "clock.fill")
-                                    .resizable()
-                                    .frame(width: 13, height: 13)
-                                Text("\(completedWorkoutsViewModel.format(timeInterval: completedWorkout.elapsedTime))")
-                                    .padding(.leading, -3)
-                                Image(systemName: "checkmark.circle.fill")
-                                    .resizable()
-                                    .frame(width: 13, height: 13)
-                                    .padding(.leading,7)
-                                Text("\(completedWorkout.completion) Done")
-                                    .padding(.leading, -3)
-                                Image(systemName: "flame.circle.fill")
-                                    .resizable()
-                                    .frame(width: 13, height: 13)
-                                    .padding(.leading, 7)
-                                Text(completedWorkout.caloriesBurned.map { "\(Int($0.rounded())) Cal" } ?? "— Cal")
-                                    .padding(.leading, -3)
-                            }
-                            .font(.subheadline)
-                            .fontWeight(.bold)
-                            .foregroundColor(Color(.systemGray2))
-                            .padding(.bottom, 2)
-                        }
-                        .padding(.vertical, 12)
-                        .opacity(isAppeared ? 1 : 0)
-                        .offset(x: isAppeared ? 0 : 24)
-                    }
-                }
-                .onDelete(perform: completedWorkoutsViewModel.deleteCompletedWorkouts)
-                .listRowBackground(bgColor)
-            }
+            homeContent
             .sheet(isPresented: $historyViewIsPresented) {
                 HistoryView()
                     .presentationDragIndicator(.hidden)
+                    .forgeHorizontalBarsOnly()
                     .environment(\.colorScheme, .dark)
             }
             .navigationBarTitle(Text("History"))
@@ -113,9 +64,12 @@ struct CompletedWorkoutsView: View {
                     Button {
                         workoutWithFriendActive = true
                     } label: {
-                        Image(systemName: "person.2.fill")
+                        Label("Workout with a Friend", systemImage: "person.2.fill")
                             .foregroundColor(settings.fgColor)
                     }
+                    // In the side column iOS redraws the Label from its title
+                    // and symbol, dropping foregroundColor; tint survives.
+                    .tint(settings.fgColor)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -136,27 +90,45 @@ struct CompletedWorkoutsView: View {
                             Label("Settings", systemImage: "gearshape")
                         }
                     } label: {
-                        Image(systemName: "ellipsis")
+                        // Not the ellipsis: iOS 27 keeps that symbol for the
+                        // system's own overflow menu (it appears in the
+                        // iPhone Duo's side column when items run out).
+                        Label("Menu", systemImage: "line.3.horizontal")
                             .foregroundColor(settings.fgColor)
                     }
+                    .tint(settings.fgColor)
                 }
-                ToolbarItemGroup(placement: .bottomBar){
-                    Button {
-                        completedWorkoutsViewModel.isSelectPlanViewActive = true
-                    } label: {
-                        HStack {
-                            Image(systemName: "figure.run")
-                                .resizable()
-                                .frame(width: 15, height: 20)
-                                .padding(.trailing, 3)
-                            Text("Start Workout")
+                if barsAreVertical {
+                    // In the side column an item must be a plain
+                    // title + symbol; a custom label stays horizontal.
+                    ToolbarItem(placement: .bottomBar) {
+                        Button {
+                            completedWorkoutsViewModel.isSelectPlanViewActive = true
+                        } label: {
+                            Label("Start Workout", systemImage: "figure.run")
                         }
+                        .buttonStyle(.borderedProminent)
+                        .tint(settings.fgColor)
                     }
-                    .padding(5)
-                    .padding(.horizontal, 10)
-                    .font(.headline)
-                    .fontWeight(.bold)
-                    .foregroundColor(settings.fgColor)
+                } else {
+                    ToolbarItemGroup(placement: .bottomBar){
+                        Button {
+                            completedWorkoutsViewModel.isSelectPlanViewActive = true
+                        } label: {
+                            HStack {
+                                Image(systemName: "figure.run")
+                                    .resizable()
+                                    .frame(width: 15, height: 20)
+                                    .padding(.trailing, 3)
+                                Text("Start Workout")
+                            }
+                        }
+                        .padding(5)
+                        .padding(.horizontal, 10)
+                        .font(.headline)
+                        .fontWeight(.bold)
+                        .foregroundColor(settings.fgColor)
+                    }
                 }
             }
             .navigationDestination(isPresented: $completedWorkoutsViewModel.isSelectPlanViewActive) {
@@ -293,6 +265,167 @@ struct CompletedWorkoutsView: View {
                 joinerConnectingActive = false
             }
         }
+    }
+
+    // MARK: - Layout
+
+    /// Compact width: the list alone (a row opens the past workout in a
+    /// sheet). Regular width: the list beside the selected workout.
+    @ViewBuilder
+    private var homeContent: some View {
+        if showsDetailBeside {
+            GeometryReader { proxy in
+                HStack(spacing: 0) {
+                    historyList
+                        .frame(width: listColumnWidth(forTotal: proxy.size.width))
+                    Rectangle()
+                        .fill(Color(white: 0.11))
+                        .frame(width: 1)
+                        .ignoresSafeArea(edges: .bottom)
+                    detailColumn
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .onAppear { selectNewestIfNeeded() }
+            .onChange(of: completedWorkoutsViewModel.completedWorkouts.map(\.id)) { _, _ in
+                selectNewestIfNeeded()
+            }
+        } else {
+            historyList
+        }
+    }
+
+    /// Wide enough for a row's stats line, never wider than it needs; the
+    /// detail keeps the rest (at least phone width in both orientations of
+    /// the Duo's inner display).
+    private func listColumnWidth(forTotal width: CGFloat) -> CGFloat {
+        min(360, max(300, width * 0.42))
+    }
+
+    @ViewBuilder
+    private var detailColumn: some View {
+        if selectedWorkout != nil {
+            HistoryView(isEmbedded: true)
+                // A new identity per workout resets its tab to Most Recent.
+                .id(selectedWorkoutId)
+        } else {
+            VStack(spacing: 8) {
+                Image(systemName: "dumbbell.fill")
+                    .font(.system(size: 34))
+                    .foregroundColor(Color(.systemGray))
+                Text("Finished workouts appear here.")
+                    .font(.headline)
+                    .foregroundColor(Color(.systemGray))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.black)
+        }
+    }
+
+    private var selectedWorkout: CompletedWorkout? {
+        guard let id = selectedWorkoutId else { return nil }
+        return completedWorkoutsViewModel.completedWorkouts.first { $0.id == id }
+    }
+
+    /// Keeps a valid selection while the detail shows beside the list:
+    /// the newest workout when nothing (or a deleted one) is selected.
+    private func selectNewestIfNeeded() {
+        if let workout = selectedWorkout {
+            completedWorkoutsViewModel.activePlan = workout
+            return
+        }
+        guard let newest = completedWorkoutsViewModel.completedWorkouts.last else {
+            selectedWorkoutId = nil
+            return
+        }
+        selectedWorkoutId = newest.id
+        completedWorkoutsViewModel.activePlan = newest
+    }
+
+    private func isSelectedRow(_ workout: CompletedWorkout) -> Bool {
+        showsDetailBeside && workout.id == selectedWorkoutId
+    }
+
+    private var historyList: some View {
+        List {
+            ForEach(completedWorkoutsViewModel.completedWorkouts.indices.reversed(), id: \.self) { completedWorkoutIndex in
+
+                let isAppeared = rowCascadeFinished || appearedRowIndices.contains(completedWorkoutIndex)
+                let completedWorkout = completedWorkoutsViewModel.completedWorkouts[completedWorkoutIndex]
+
+                Button(action: {
+                    completedWorkoutsViewModel.activePlan = completedWorkout
+                    if showsDetailBeside {
+                        selectedWorkoutId = completedWorkout.id
+                    } else {
+                        historyViewIsPresented = true
+                    }
+                }) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack {
+                            Text(completedWorkoutsViewModel.numberOfDaysString(from: completedWorkout.dateCompleted))
+                        }
+                        .font(.subheadline)
+                        .fontWeight(.bold)
+                        .foregroundColor(.white)
+                        .padding(.bottom, 2)
+
+
+                        Text(completedWorkout.workout.name)
+                            .font(.title)
+                            .fontWeight(.bold)
+                            .foregroundColor(settings.fgColor)
+                            .padding(.top, 3)
+                            .padding(.bottom, 9)
+
+                        // The narrow list column on the Duo's inner display
+                        // (portrait) can't fit "100% Done"; drop the word
+                        // rather than truncate the numbers.
+                        ViewThatFits(in: .horizontal) {
+                            statsLine(for: completedWorkout, doneSuffix: " Done")
+                            statsLine(for: completedWorkout, doneSuffix: "")
+                        }
+                        .font(.subheadline)
+                        .fontWeight(.bold)
+                        .foregroundColor(Color(.systemGray2))
+                        .padding(.bottom, 2)
+                    }
+                    .padding(.vertical, 12)
+                    .opacity(isAppeared ? 1 : 0)
+                    .offset(x: isAppeared ? 0 : 24)
+                }
+                .listRowBackground(isSelectedRow(completedWorkout) ? Color(white: 0.17) : bgColor)
+            }
+            .onDelete(perform: completedWorkoutsViewModel.deleteCompletedWorkouts)
+        }
+        // A trailing safe-area inset (the Duo's side column) or a column
+        // edge otherwise swallows the grouped list's trailing margin, so
+        // the cards ran flush to it. Same 20pt as iPhone's default margin.
+        .contentMargins(.horizontal, 20, for: .scrollContent)
+    }
+
+    private func statsLine(for completedWorkout: CompletedWorkout, doneSuffix: String) -> some View {
+        HStack {
+            Image(systemName: "clock.fill")
+                .resizable()
+                .frame(width: 13, height: 13)
+            Text("\(completedWorkoutsViewModel.format(timeInterval: completedWorkout.elapsedTime))")
+                .padding(.leading, -3)
+            Image(systemName: "checkmark.circle.fill")
+                .resizable()
+                .frame(width: 13, height: 13)
+                .padding(.leading,7)
+            Text("\(completedWorkout.completion)\(doneSuffix)")
+                .padding(.leading, -3)
+            Image(systemName: "flame.circle.fill")
+                .resizable()
+                .frame(width: 13, height: 13)
+                .padding(.leading, 7)
+            Text(completedWorkout.caloriesBurned.map { "\(Int($0.rounded())) Cal" } ?? "— Cal")
+                .padding(.leading, -3)
+        }
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     /// Single rolled-up boolean covering every navigation/sheet target
