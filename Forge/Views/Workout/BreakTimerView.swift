@@ -41,6 +41,13 @@ struct BreakTimerView: View {
     /// Centre the stacked layout in a tall space (the iPhone Duo's side
     /// pane) instead of hanging it from the top (the compact panel).
     var centersVertically: Bool = false
+    /// The compact panel collapsed to header height, so the list can be
+    /// browsed mid-rest: a small ring beside a one-line Up Next. `axis` is
+    /// ignored.
+    var isCollapsed: Bool = false
+    /// Collapses (or, collapsed, expands) the compact panel. Nil where the
+    /// timer has a place of its own (the iPhone Duo's pane and band).
+    var onToggleCollapsed: (() -> Void)? = nil
 
     @State private var hasExpired = false
 
@@ -54,7 +61,19 @@ struct BreakTimerView: View {
             let progress = total > 0 ? CGFloat(remaining) / CGFloat(total) : 0
 
             Group {
-                if axis == .vertical {
+                if isCollapsed {
+                    HStack(spacing: 14) {
+                        miniRing(remaining: remaining, progress: progress)
+                        upNext(alignment: .leading, isCompact: true)
+                        Spacer(minLength: 0)
+                        if showsCancelButton {
+                            cancelButton
+                        }
+                        if let onToggleCollapsed {
+                            collapseToggle(expands: true, action: onToggleCollapsed)
+                        }
+                    }
+                } else if axis == .vertical {
                     VStack(spacing: 0) {
                         if centersVertically {
                             Spacer(minLength: 10)
@@ -66,8 +85,17 @@ struct BreakTimerView: View {
                             .padding(.bottom, 30)
                         upNext(alignment: .center)
                             .padding(.bottom, 30)
-                        if showsCancelButton {
-                            cancelButton
+                        // Skip and collapse share one row: the compact
+                        // panel has no height to spare for a second.
+                        if showsCancelButton || onToggleCollapsed != nil {
+                            HStack(spacing: 24) {
+                                if showsCancelButton {
+                                    cancelButton
+                                }
+                                if let onToggleCollapsed {
+                                    collapseToggle(expands: false, action: onToggleCollapsed)
+                                }
+                            }
                         }
                         Spacer()
                     }
@@ -171,29 +199,81 @@ struct BreakTimerView: View {
         .frame(width: ringDiameter, height: ringDiameter)
     }
 
+    /// The collapsed panel's ring: the seconds alone, no "Rest for".
+    private func miniRing(remaining: Int, progress: CGFloat) -> some View {
+        ZStack {
+            Circle()
+                .stroke(style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                .foregroundColor(Color(.systemGray4))
+            Circle()
+                .trim(from: 0, to: progress)
+                .stroke(style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                .foregroundColor(settings.fgColor)
+                .rotationEffect(Angle(degrees: -90))
+                .animation(.linear(duration: 1), value: remaining)
+            Text("\(remaining)s")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundColor(settings.fgColor)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(maxWidth: ringDiameter - 16)
+        }
+        .frame(width: ringDiameter, height: ringDiameter)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Rest, \(remaining) seconds left")
+    }
+
     @ViewBuilder
-    private func upNext(alignment: HorizontalAlignment) -> some View {
+    private func upNext(alignment: HorizontalAlignment, isCompact: Bool = false) -> some View {
         if let exerciseName = nextExerciseName, let setDescription = nextSetDescription {
-            VStack(alignment: alignment, spacing: 6) {
+            VStack(alignment: alignment, spacing: isCompact ? 2 : 6) {
                 Text("Up Next")
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: isCompact ? 13 : 16, weight: .bold))
                     .foregroundColor(Color(.systemGray))
                 Text(exerciseName)
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.system(size: isCompact ? 18 : 26, weight: .bold))
                     .foregroundColor(.white)
                     .multilineTextAlignment(alignment == .center ? .center : .leading)
+                    .lineLimit(isCompact ? 1 : nil)
+                    .minimumScaleFactor(isCompact ? 0.7 : 1)
                 let parts = setDescription.components(separatedBy: "  →  ")
                 if parts.count == 2 {
                     (Text(parts[0]).foregroundColor(settings.fgColor) +
                      Text("  →  \(parts[1])").foregroundColor(Color(.systemGray)))
-                        .font(.system(size: 19, weight: .medium))
+                        .font(.system(size: isCompact ? 15 : 19, weight: .medium))
+                        .lineLimit(isCompact ? 1 : nil)
+                        // Collapsed beside Skip + Expand on a phone, the
+                        // weight and reps should shrink a little, not cut.
+                        .minimumScaleFactor(isCompact ? 0.7 : 1)
                 } else {
                     Text(setDescription)
-                        .font(.system(size: 19, weight: .medium))
+                        .font(.system(size: isCompact ? 15 : 19, weight: .medium))
                         .foregroundColor(Color(.systemGray))
+                        .lineLimit(isCompact ? 1 : nil)
+                        .minimumScaleFactor(isCompact ? 0.7 : 1)
                 }
             }
         }
+    }
+
+    /// Collapses the compact panel to header height (chevron up), or
+    /// expands it again (chevron down). Drawn like the cancel button.
+    private func collapseToggle(expands: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ZStack {
+                Circle()
+                    .frame(width: 30, height: 30)
+                    .foregroundColor(Color(.systemGray4))
+                Image(systemName: expands ? "chevron.down" : "chevron.up")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(settings.fgColor)
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .padding(-7)
+        }
+        .accessibilityLabel(expands ? "Expand Rest Timer" : "Collapse Rest Timer")
     }
 
     private var cancelButton: some View {

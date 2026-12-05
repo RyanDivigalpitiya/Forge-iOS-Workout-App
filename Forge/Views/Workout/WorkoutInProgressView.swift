@@ -35,8 +35,15 @@ struct WorkoutInProgressView: View {
     /// from it, so they follow the window when the iPhone Duo opens or
     /// closes mid-rest.
     @State private var isRestPanelExpanded = false
+    /// The user shrank the rest panel back to header height to browse the
+    /// list mid-rest (compact width; every rest starts expanded). The
+    /// timer keeps running in the panel; set checkboxes stay locked.
+    @State private var isRestPanelCollapsed = false
     @State private var timerEnabled = false      // gates whether BreakTimerView is rendered
     @State private var timerVisible = false      // controls BreakTimerView's opacity
+    /// True from a set's tap until its rest ends: the list's buttons
+    /// (checkboxes above all) are locked. Whether the list may still
+    /// scroll is `isListScrollLocked`.
     @State private var isScrollViewDisabled = false
     @State private var startDate = Date()
     @State private var elapsedSeconds: Int = 0
@@ -129,8 +136,22 @@ struct WorkoutInProgressView: View {
     /// The floating header's gap from the top of the screen: the safe area,
     /// and never less than the cards' 15pt side margin.
     private var floatingHeaderTop: CGFloat { max(safeAreaTop, 15) }
+    /// The rest panel has grown over the list (compact width, not collapsed).
+    private var restPanelCoversList: Bool {
+        isRestPanelExpanded && !isRestPanelCollapsed && !isRegularWidth
+    }
+    /// The collapsed rest timer stands in for the title block.
+    private var showsCollapsedRest: Bool {
+        timerEnabled && isRestPanelCollapsed && !isRegularWidth
+    }
+    /// Scrolling stops only while the rest panel covers the list (and in
+    /// the second before it grows). Collapsed, or beside the timer on the
+    /// open Duo, the list scrolls with its buttons locked.
+    private var isListScrollLocked: Bool {
+        isScrollViewDisabled && !(timerEnabled && (isRegularWidth || isRestPanelCollapsed))
+    }
     private var topToolBarHeight: CGFloat {
-        if isRestPanelExpanded && !isRegularWidth {
+        if restPanelCoversList {
             // 0.8 is the break-timer expansion factor: the panel reaches 80%
             // of the window's height.
             return screenHeight * 0.8 - (usesFloatingHeader ? floatingHeaderTop : 0)
@@ -173,7 +194,7 @@ struct WorkoutInProgressView: View {
     private var topToolBarCornerRadius: CGFloat {
         if usesFloatingHeader { return settings.cornerRadiusLarge }
         if usesRestBand { return 30 }
-        return isRestPanelExpanded && !isRegularWidth ? 30 : 0
+        return restPanelCoversList ? 30 : 0
     }
 
     // Joint-mode set / rest row heights. Soft floors so rows stay visually
@@ -199,6 +220,9 @@ struct WorkoutInProgressView: View {
     let setTextToControlGap: CGFloat = 19
     /// Gap between the friend's checkbox column and yours (joint mode).
     let peerToMyControlGap: CGFloat = 8
+    /// Checkboxes and ellipses while a rest locks them (the list can still
+    /// be scrolled to browse what's next).
+    let lockedControlOpacity: Double = 0.35
 
     @State private var isWorkoutDone: Bool = false
     @State private var showCancelConfirmation: Bool = false
@@ -453,6 +477,7 @@ struct WorkoutInProgressView: View {
                                                     .font(.system(size: 30))
                                             }
                                             .buttonStyle(.plain)
+                                            .allowsHitTesting(!isScrollViewDisabled)
                                             Spacer()
 
                                             // ELLIPSIS BUTTON — opens the
@@ -474,7 +499,9 @@ struct WorkoutInProgressView: View {
                                                     .foregroundColor(settings.fgColor)
                                                     .padding(.top,5)
                                                     .padding(.trailing, controlCentreInset - ellipsisSize / 2)
+                                                    .opacity(isScrollViewDisabled ? lockedControlOpacity : 1)
                                             }
+                                            .disabled(isScrollViewDisabled)
                                             .accessibilityLabel("Options for \(planViewModel.activePlan.exercises[exerciseIndex].name)")
 
                                         }
@@ -506,6 +533,7 @@ struct WorkoutInProgressView: View {
                                                         )
                                                     }
                                                     .buttonStyle(.plain)
+                                                    .allowsHitTesting(!isScrollViewDisabled)
 
                                                     // PEER CHECKBOX (joint mode only) — grey circle
                                                     // filled with a grey checkmark when the peer
@@ -549,10 +577,14 @@ struct WorkoutInProgressView: View {
                                                                     .foregroundColor(settings.fgColor)
                                                             }
                                                         }
+                                                        .opacity(isScrollViewDisabled ? lockedControlOpacity : 1)
                                                         .padding(.leading, sessionClient.isPaired ? peerToMyControlGap : setTextToControlGap)
                                                         .padding(.trailing, controlTrailingInset)
                                                         .contentShape(Rectangle())
                                                     }
+                                                    // Locked from a set's tap until its rest
+                                                    // ends, even while the list is browsed.
+                                                    .disabled(isScrollViewDisabled)
                                                     // The circle has no text of its own.
                                                     .accessibilityLabel(
                                                         setCircleAccessibilityLabel(exerciseIndex: exerciseIndex, setIndex: setIndex)
@@ -620,9 +652,10 @@ struct WorkoutInProgressView: View {
                             }
                         }
                         // Regular width keeps the list in view beside (or under)
-                        // the timer, so it only dims lightly.
-                        .opacity(scrollViewVisible ? 1 : (isRegularWidth ? 0.7 : 0.5))
-                        .disabled(isScrollViewDisabled)
+                        // the timer, to browse mid-rest like the collapsed
+                        // panel: full strength, checkboxes locked.
+                        .opacity(scrollViewVisible || isRegularWidth ? 1 : 0.5)
+                        .disabled(isListScrollLocked)
                     }
                     // Regular width never shrinks the list for a rest; this
                     // also undoes a shrink carried over when the iPhone Duo
@@ -695,7 +728,21 @@ struct WorkoutInProgressView: View {
                                     // .paired / .disconnected / .error) the
                                     // CollabStatusBanner's Re-invite path is the single
                                     // share affordance, avoiding two redundant buttons.
-                                    if sessionClient.sessionId == nil || sessionClient.peerExitInfo != nil {
+                                    //
+                                    // On small screens, mid-rest, this slot holds the
+                                    // collapse chevron instead (opposite the X): the
+                                    // expanded panel has no room for it at the bottom.
+                                    if collapseSitsInHeader && timerEnabled {
+                                        Button(action: { setRestPanelCollapsed(true) }) {
+                                            Image(systemName: "chevron.up")
+                                                .font(.system(size: 20, weight: .bold))
+                                                .foregroundColor(settings.fgColor)
+                                                .frame(width: 44, height: 44)
+                                                .contentShape(Rectangle())
+                                        }
+                                        .accessibilityLabel("Collapse Rest Timer")
+                                        .padding(.trailing, 5)
+                                    } else if sessionClient.sessionId == nil || sessionClient.peerExitInfo != nil {
                                         Button(action: handleShareTap) {
                                             Image(systemName: "person.2.fill")
                                                 .font(.system(size: 20, weight: .semibold))
@@ -739,6 +786,12 @@ struct WorkoutInProgressView: View {
                                 .scaleEffect(popScaleEffect)
                             }
                             .frame(height: headerBlockHeight)
+                            // Collapsed mid-rest, the small timer takes this
+                            // place (overlay below); the block stays laid out
+                            // so nothing moves when it comes back.
+                            .opacity(showsCollapsedRest ? 0 : 1)
+                            .allowsHitTesting(!showsCollapsedRest)
+                            .accessibilityHidden(showsCollapsedRest)
                             
                             if usesRestBand {
                                 restBand
@@ -748,15 +801,37 @@ struct WorkoutInProgressView: View {
                             // exactly; the default minimum would push the
                             // title block up 4pt.
                             Spacer(minLength: usesFloatingHeader ? 0 : nil)
-                            if timerEnabled && !isRegularWidth {
+                            if timerEnabled && !isRegularWidth && !isRestPanelCollapsed {
                                 breakTimer(
                                     axis: .vertical,
                                     ringDiameter: isSmallScreen ? 200 : min(containerSize.width * 0.60, 260),
-                                    showsCancelButton: !isSmallScreen && !usesSystemToolbar
+                                    showsCancelButton: !isSmallScreen && !usesSystemToolbar,
+                                    onToggleCollapsed: collapseSitsInHeader ? nil : { setRestPanelCollapsed(true) }
                                 )
                             }
                         }
                         .frame(height: topToolBarHeight)
+                        // Collapsed mid-rest: a small ring + Up Next in the
+                        // title block's place, below the status bar on the
+                        // full-width bar. Its leading edge lines up with the
+                        // cards' content and its chevron with their ellipsis.
+                        .overlay {
+                            if showsCollapsedRest {
+                                breakTimer(
+                                    axis: .horizontal,
+                                    ringDiameter: collapsedRingDiameter,
+                                    // Skip sits here unless the side column has it
+                                    // (with custom bars the header's own X is hidden).
+                                    showsCancelButton: !usesSystemToolbar,
+                                    isCollapsed: true,
+                                    onToggleCollapsed: { setRestPanelCollapsed(false) }
+                                )
+                                .padding(.leading, cardContentInset)
+                                .padding(.trailing, cardContentInset + controlCentreInset - collapseToggleSize / 2)
+                                .padding(.top, usesFloatingHeader ? 0 : safeAreaTop)
+                                .padding(.horizontal, usesFloatingHeader ? 0 : 15)
+                            }
+                        }
         //                .padding(.bottom, 15)
                         .background(BlurView(style: .systemChromeMaterial))
                         .cornerRadius(topToolBarCornerRadius)
@@ -1101,7 +1176,9 @@ struct WorkoutInProgressView: View {
 
     private func breakTimer(axis: BreakTimerView.Axis,
                             ringDiameter: CGFloat,
-                            showsCancelButton: Bool) -> some View {
+                            showsCancelButton: Bool,
+                            isCollapsed: Bool = false,
+                            onToggleCollapsed: (() -> Void)? = nil) -> some View {
         let nextSet = findNextIncompleteSet()
         return BreakTimerView(
             durationSeconds: selectedBreakDuration,
@@ -1125,8 +1202,32 @@ struct WorkoutInProgressView: View {
             ringDiameter: ringDiameter,
             showsCancelButton: showsCancelButton,
             axis: axis,
-            centersVertically: usesRestPane
+            centersVertically: usesRestPane,
+            isCollapsed: isCollapsed,
+            onToggleCollapsed: onToggleCollapsed
         )
+    }
+
+    /// The collapsed rest panel's ring.
+    private let collapsedRingDiameter: CGFloat = 60
+    /// Small screens with the custom header: the expanded panel is full to
+    /// its bottom edge, so the collapse chevron goes up into the header
+    /// opposite the X (which moved there for the same reason).
+    private var collapseSitsInHeader: Bool { isSmallScreen && !usesSystemToolbar }
+    /// The collapse / expand chevron's drawn circle (BreakTimerView).
+    private let collapseToggleSize: CGFloat = 30
+    /// An exercise card's padding: the collapsed timer's content lines up
+    /// with the cards' content below it.
+    private let cardContentInset: CGFloat = 17
+
+    /// Shrinks the compact rest panel to header height so the list can be
+    /// browsed mid-rest, or grows it back. The timer runs on either way.
+    private func setRestPanelCollapsed(_ collapsed: Bool) {
+        withAnimation(.easeInOut(duration: settings.animationStandard)) {
+            isRestPanelCollapsed = collapsed
+            scrollViewScaleEffect = collapsed ? 1.0 : 0.95
+            scrollViewVisible = collapsed
+        }
     }
 
     /// Regular width, wide: the timer while resting, Up Next otherwise, so
@@ -1184,6 +1285,9 @@ struct WorkoutInProgressView: View {
     /// in `.log` mode against the tapped exercise. `focusName` is set true
     /// only by the name-text pathway so the keyboard comes up automatically.
     private func openExerciseLogEditor(exerciseIndex: Int, focusName: Bool) {
+        // Mid-rest the list is for browsing only (it is hit-test-off then,
+        // and this covers VoiceOver, which activates regardless).
+        guard !isScrollViewDisabled else { return }
         exerciseViewModel.activeExerciseMode = .log
         exerciseViewModel.activeExercise = planViewModel.activePlan.exercises[exerciseIndex]
         exerciseViewModel.activeExerciseIndex = exerciseIndex
@@ -1268,6 +1372,7 @@ struct WorkoutInProgressView: View {
                 scrollViewScaleEffect = isRegularWidth ? 1.0 : 0.95
                 scrollViewVisible = false
                 isRestPanelExpanded = true
+                isRestPanelCollapsed = false
                 timerEnabled = true
                 breakTimerEndDate = Date().addingTimeInterval(TimeInterval(perGapDuration))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -1554,6 +1659,7 @@ extension WorkoutInProgressView {
                 timerEnabled = false       // removes BreakTimerView from view tree → its onDisappear cancels its timer subscription
                 breakTimerEndDate = nil
                 isRestPanelExpanded = false
+                isRestPanelCollapsed = false   // every rest starts expanded
                 // Clear the rest-adjustment hint and let recompute resolve
                 // the avatar back to the first incomplete set.
                 restingForSet = nil
@@ -1926,7 +2032,11 @@ extension WorkoutInProgressView {
     @ViewBuilder
     private func restBreakRow(exerciseIndex: Int, setIndex: Int) -> some View {
         let displayDuration = breakDurationForGap(exerciseIndex: exerciseIndex, setIndex: setIndex)
-        Button(action: { showTimerSettings = true }) {
+        Button(action: {
+            // Browsing mid-rest: the list's rows are read-only.
+            guard !isScrollViewDisabled else { return }
+            showTimerSettings = true
+        }) {
             // Mirrors the set row: label right-justified, then the
             // connector(s) under the checkbox column(s).
             HStack(spacing: 0) {
@@ -1948,6 +2058,7 @@ extension WorkoutInProgressView {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .allowsHitTesting(!isScrollViewDisabled)
     }
 
     /// The line-dot-line connector rendered between successive set rows as a

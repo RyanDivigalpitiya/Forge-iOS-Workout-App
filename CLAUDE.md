@@ -171,6 +171,7 @@ Two layouts, not one per pose: compact width (every iPhone, and the Duo closed �
 ## Timer & Notification System
 
 - Workout start countdown: 3s, skippable. `StartingCountdownView` signals via `onCompletion`.
+- Rest panel (compact width): grows over the list to 80% of the window; its chevron (at the panel's bottom, or top-right in the header on small screens with custom bars, opposite the X) collapses it to header height (`isRestPanelCollapsed`, reset every rest) — a small ring + Up Next in the title block's place — so the list can be browsed mid-rest. The open Duo's list scrolls beside the pane/band likewise. Two separate locks: `isScrollViewDisabled` (tap → rest end) disables the checkboxes and ellipses (dimmed) and makes names / set rows / Rest rows inert without fading them (`.disabled` fades plain buttons; they get `allowsHitTesting` plus guards in their actions for VoiceOver); `isListScrollLocked` stops scrolling only while the panel covers the list.
 - Rest timer: 5–300s (default 60s). `BreakTimerView` uses `TimelineView(.periodic(from:by:))` (immune to parent re-renders, unlike `Timer.publish`) and counts down from the end date its parent passes in. The workout view schedules the `UNTimeIntervalNotificationTrigger` for the backgrounded alert once per rest (`BreakTimerView.scheduleRestNotification(after:)`).
 - Foreground suppression: `AppDelegate.userNotificationCenter(_:willPresent:)` suppresses `"workoutCategory"` notifications while app is active.
 
