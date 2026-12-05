@@ -386,10 +386,10 @@ final class PlanViewModelTests {
         #expect(vm.workoutPlans.count == 3)
         let names = vm.workoutPlans.map(\.name)
         #expect(names[0] == "Push Day")
-        // uniqueName(for:) generates "Push Day (1)" and "Push Day (2)"
-        // for the two collisions.
-        #expect(names.contains("Push Day (1)"))
-        #expect(names.contains("Push Day (2)"))
+        // uniqueName(for:) uses the same scheme as single imports:
+        // "(Imported)" for the first collision, then "(Imported) 2".
+        #expect(names.contains("Push Day (Imported)"))
+        #expect(names.contains("Push Day (Imported) 2"))
     }
 
     @Test func importPlansPreservesIncomingLineageIds() {

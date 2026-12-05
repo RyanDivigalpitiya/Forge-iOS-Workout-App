@@ -207,17 +207,19 @@ final class WatchSessionManager: NSObject, ObservableObject, WCSessionDelegate {
             return
         }
 
-        expiryTask = Task { [weak self] in
+        // The whole task runs on the main actor, so `self` is never touched
+        // from concurrently-executing code (the old `MainActor.run` inside a
+        // nonisolated task captured the weak `self` var across actors, which
+        // Swift 6.4 warns about). Task.sleep still suspends off the main
+        // thread; only the expiry call resumes on it.
+        expiryTask = Task { @MainActor [weak self] in
             let duration = UInt64(delay * 1_000_000_000)
             do {
                 try await Task.sleep(nanoseconds: duration)
             } catch {
                 return
             }
-
-            await MainActor.run {
-                self?.expireTimerFromCountdown(endDate: endDate, playHaptic: true)
-            }
+            self?.expireTimerFromCountdown(endDate: endDate, playHaptic: true)
         }
     }
 }
