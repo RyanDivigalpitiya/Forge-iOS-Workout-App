@@ -4,6 +4,7 @@ struct WeightHistoryView: View {
 
     @EnvironmentObject var bodyWeight: BodyWeightViewModel
     @EnvironmentObject var settings: GlobalSettings
+    @Environment(\.forgeBarsAreVertical) private var barsAreVertical
 
     @State private var sheetTarget: WeightSheetTarget?
     @State private var showHeightSheet = false
@@ -67,29 +68,46 @@ struct WeightHistoryView: View {
                 Button {
                     showHeightSheet = true
                 } label: {
-                    Image(systemName: "ruler")
+                    Label("Height", systemImage: "ruler")
                         .foregroundColor(settings.fgColor)
                 }
+                // Column items drop foregroundColor; tint survives.
+                .tint(settings.fgColor)
             }
             // Native bottom bar — iOS renders this in Liquid Glass to
-            // match the Start Workout button on the History root.
-            ToolbarItemGroup(placement: .bottomBar) {
-                Button {
-                    sheetTarget = .new
-                } label: {
-                    HStack {
-                        Image(systemName: "plus.circle.fill")
-                            .resizable()
-                            .frame(width: 18, height: 18)
-                            .padding(.trailing, 3)
-                        Text("Update Weight")
+            // match the Start Workout button on the History root. In the
+            // iPhone Duo's side column only a plain title + symbol can go
+            // vertical; the icon-and-word label would stay stuck at the
+            // bottom.
+            if barsAreVertical {
+                ToolbarItem(placement: .bottomBar) {
+                    Button {
+                        sheetTarget = .new
+                    } label: {
+                        Label("Update Weight", systemImage: "plus")
                     }
+                    .buttonStyle(.borderedProminent)
+                    .tint(settings.fgColor)
                 }
-                .padding(5)
-                .padding(.horizontal, 10)
-                .font(.headline)
-                .fontWeight(.bold)
-                .foregroundColor(settings.fgColor)
+            } else {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Button {
+                        sheetTarget = .new
+                    } label: {
+                        HStack {
+                            Image(systemName: "plus.circle.fill")
+                                .resizable()
+                                .frame(width: 18, height: 18)
+                                .padding(.trailing, 3)
+                            Text("Update Weight")
+                        }
+                    }
+                    .padding(5)
+                    .padding(.horizontal, 10)
+                    .font(.headline)
+                    .fontWeight(.bold)
+                    .foregroundColor(settings.fgColor)
+                }
             }
         }
         .onAppear {

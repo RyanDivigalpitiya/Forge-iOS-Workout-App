@@ -9,6 +9,7 @@ struct ProgressPhotosView: View {
     @State private var entryPendingDelete: ProgressPhotoEntry?
     @State private var currentEntryIndex: Int = 0
     @State private var dateStripWidth: CGFloat = 0
+    @Environment(\.forgeBarsAreVertical) private var barsAreVertical
 
     private let darkGray = GlobalSettings.shared.darkGray
     private let bgColor = GlobalSettings.shared.bgColor
@@ -37,24 +38,39 @@ struct ProgressPhotosView: View {
         .background(.black)
         .toolbar {
             // Native bottom bar — iOS renders this in Liquid Glass to
-            // match the Start Workout button on the History root.
-            ToolbarItemGroup(placement: .bottomBar) {
-                Button {
-                    showAddSheet = true
-                } label: {
-                    HStack {
-                        Image(systemName: "plus.circle.fill")
-                            .resizable()
-                            .frame(width: 18, height: 18)
-                            .padding(.trailing, 3)
-                        Text("Add Photos")
+            // match the Start Workout button on the History root. In the
+            // iPhone Duo's side column only a plain title + symbol can go
+            // vertical; the icon-and-word label would stay stuck at the
+            // bottom.
+            if barsAreVertical {
+                ToolbarItem(placement: .bottomBar) {
+                    Button {
+                        showAddSheet = true
+                    } label: {
+                        Label("Add Photos", systemImage: "plus")
                     }
+                    .buttonStyle(.borderedProminent)
+                    .tint(settings.fgColor)
                 }
-                .padding(5)
-                .padding(.horizontal, 10)
-                .font(.headline)
-                .fontWeight(.bold)
-                .foregroundColor(settings.fgColor)
+            } else {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Button {
+                        showAddSheet = true
+                    } label: {
+                        HStack {
+                            Image(systemName: "plus.circle.fill")
+                                .resizable()
+                                .frame(width: 18, height: 18)
+                                .padding(.trailing, 3)
+                            Text("Add Photos")
+                        }
+                    }
+                    .padding(5)
+                    .padding(.horizontal, 10)
+                    .font(.headline)
+                    .fontWeight(.bold)
+                    .foregroundColor(settings.fgColor)
+                }
             }
         }
         .sheet(isPresented: $showAddSheet) {
