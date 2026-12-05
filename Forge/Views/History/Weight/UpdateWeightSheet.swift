@@ -129,6 +129,7 @@ struct UpdateWeightSheet: View {
     var body: some View {
         sheetContent
             .readingWidth(into: $sheetWidth)
+            .forgeSheetSpansSideColumn()
     }
 
     private var sheetContent: some View {

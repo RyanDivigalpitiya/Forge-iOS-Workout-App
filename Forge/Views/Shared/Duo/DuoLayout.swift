@@ -46,6 +46,15 @@ extension View {
         self
         #endif
     }
+
+    /// For a sheet that draws its own header (no system toolbar). Closed,
+    /// the Duo's sheet covers the side column, yet its content still gets
+    /// the column as a trailing safe-area inset: the content sat off-centre
+    /// with an empty strip down the right. Lay it out across the whole
+    /// sheet instead. No effect where there is no side inset (every iPhone).
+    func forgeSheetSpansSideColumn() -> some View {
+        ignoresSafeArea(.container, edges: .horizontal)
+    }
 }
 
 extension View {
@@ -63,7 +72,8 @@ extension View {
 
 /// Where a partial fold divides a view, in that view's own coordinates.
 /// iPhone Duo reports the fold as an active "division" reserved region
-/// while it is partly open; flat or closed there is none.
+/// while it is partly open. Flat, the hinge is still there as an inactive
+/// division (read with `includingInactive`); closed there is none.
 struct FoldDivision: Equatable {
     /// The region to keep controls out of (margins included).
     let frame: CGRect
@@ -75,15 +85,19 @@ struct FoldDivision: Equatable {
 
 extension View {
     /// Reads the active fold (if any) crossing this view into `fold`.
-    /// Apple: lay out around the fold with reserved regions, never from
-    /// the hinge angle. No-op before iOS 27.1 or without the Xcode 27 SDK.
+    /// `includingInactive` also reads the hinge while the Duo is flat, for
+    /// a layout that should split there either way (Apple: use inactive
+    /// regions for decisions like an even column count). Apple: lay out
+    /// around the fold with reserved regions, never from the hinge angle.
+    /// No-op before iOS 27.1 or without the Xcode 27 SDK.
     @ViewBuilder
-    func readingFold(into fold: Binding<FoldDivision?>) -> some View {
+    func readingFold(into fold: Binding<FoldDivision?>, includingInactive: Bool = false) -> some View {
         #if compiler(>=6.4)
         if #available(iOS 27.1, *) {
             onGeometryChange(for: FoldDivision?.self) { proxy in
-                proxy.reservedRegions(kind: .division)
-                    .first(where: \.isActive)
+                let regions = proxy.reservedRegions(kind: .division,
+                                                    options: includingInactive ? .includeInactive : [])
+                return (regions.first(where: \.isActive) ?? (includingInactive ? regions.first : nil))
                     .map { FoldDivision(frame: $0.frame) }
             } action: { newFold in
                 fold.wrappedValue = newFold

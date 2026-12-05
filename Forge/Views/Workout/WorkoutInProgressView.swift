@@ -76,6 +76,9 @@ struct WorkoutInProgressView: View {
     /// The fold while the iPhone Duo is partly open, in the workout area's
     /// coordinates (nil when flat or closed).
     @State private var fold: FoldDivision?
+    /// The hinge on the open Duo, folded or flat: the wide layout splits
+    /// there either way, so lying flat looks the same as held like a book.
+    @State private var hinge: FoldDivision?
     /// SE-class phones (4.7" / 667pt tall) don't have room for the in-ring
     /// cancel button below the break timer + Up Next + safe-area padding.
     /// On these phones the cancel-timer X moves up to the top toolbar,
@@ -118,11 +121,23 @@ struct WorkoutInProgressView: View {
     /// The title / elapsed / % block. 163pt fits the row of 44pt buttons it
     /// carries with custom bars; with the system toolbar it holds text only.
     private var headerBlockHeight: CGFloat { usesSystemToolbar ? 104 : 163 }
+    /// Beside the side column (the closed Duo, the open Duo in landscape)
+    /// the title block is a floating panel lined up with the exercise
+    /// cards, not a bar across the top. Open in portrait it stays a bar
+    /// (it carries the rest band there), as on every other iPhone.
+    private var usesFloatingHeader: Bool { usesSystemToolbar && !usesRestBand }
+    /// The floating header's gap from the top of the screen: the safe area,
+    /// and never less than the cards' 15pt side margin.
+    private var floatingHeaderTop: CGFloat { max(safeAreaTop, 15) }
     private var topToolBarHeight: CGFloat {
         if isRestPanelExpanded && !isRegularWidth {
-            // 0.8 is the break-timer expansion factor: the panel fills 80% of
-            // the window's height.
-            return screenHeight * 0.8
+            // 0.8 is the break-timer expansion factor: the panel reaches 80%
+            // of the window's height.
+            return screenHeight * 0.8 - (usesFloatingHeader ? floatingHeaderTop : 0)
+        }
+        if usesFloatingHeader {
+            // Exactly its contents: gap + title block.
+            return 16 + headerBlockHeight
         }
         if usesSystemToolbar {
             // Exactly its contents: inset + gap + title block + rest band.
@@ -138,17 +153,25 @@ struct WorkoutInProgressView: View {
         if usesRestBand, let fold, fold.isHorizontal {
             return fold.frame.maxY + 8
         }
+        if usesFloatingHeader {
+            // 16pt below the panel, like the gap between cards.
+            // (The panel's height between rests: it grows over the list
+            // while resting, and the list must not move.)
+            return floatingHeaderTop - safeAreaTop + 16 + headerBlockHeight + 8
+        }
         return usesSystemToolbar
             ? 16 + headerBlockHeight + restBandHeight + 8
             : 118 + restBandHeight
     }
-    /// Held like a book: the list ends where the fold begins and the rest
-    /// pane starts where it ends, so nothing sits in the fold.
+    /// Held like a book, or lying flat: the list ends where the hinge
+    /// begins and the rest pane starts where it ends, so nothing sits on
+    /// the hinge and the two sides match.
     private var bookFold: FoldDivision? {
-        guard usesRestPane, let fold, fold.isVertical else { return nil }
-        return fold
+        guard usesRestPane, let divide = fold ?? hinge, divide.isVertical else { return nil }
+        return divide
     }
     private var topToolBarCornerRadius: CGFloat {
+        if usesFloatingHeader { return settings.cornerRadiusLarge }
         if usesRestBand { return 30 }
         return isRestPanelExpanded && !isRegularWidth ? 30 : 0
     }
@@ -599,7 +622,7 @@ struct WorkoutInProgressView: View {
                             // iPhone SE (no Dynamic Island, ~20pt status
                             // bar). Pro phones (~59pt safe-area top)
                             // resolve to 75pt — unchanged from before.
-                            Spacer().frame(height: safeAreaTop + 16)
+                            Spacer().frame(height: usesFloatingHeader ? 16 : safeAreaTop + 16)
                             
                             // Plan name + back button + %complete
                             VStack(spacing:0) {
@@ -701,7 +724,10 @@ struct WorkoutInProgressView: View {
                                 restBand
                                     .frame(height: restBandHeight)
                             }
-                            Spacer()
+                            // The floating panel is sized to its contents
+                            // exactly; the default minimum would push the
+                            // title block up 4pt.
+                            Spacer(minLength: usesFloatingHeader ? 0 : nil)
                             if timerEnabled && !isRegularWidth {
                                 breakTimer(
                                     axis: .vertical,
@@ -714,6 +740,15 @@ struct WorkoutInProgressView: View {
         //                .padding(.bottom, 15)
                         .background(BlurView(style: .systemChromeMaterial))
                         .cornerRadius(topToolBarCornerRadius)
+                        .padding(.horizontal, usesFloatingHeader ? 15 : 0)
+                        .padding(.top, usesFloatingHeader ? floatingHeaderTop : 0)
+                        // Cards scrolling up pass under the floating panel
+                        // (same width); above it, hide them behind black.
+                        .background(alignment: .top) {
+                            if usesFloatingHeader {
+                                Color.black.frame(height: floatingHeaderTop)
+                            }
+                        }
                         
                         Spacer()
                     }
@@ -796,6 +831,7 @@ struct WorkoutInProgressView: View {
                 }
                 }
                 .readingFold(into: $fold)
+                .readingFold(into: $hinge, includingInactive: true)
                 .opacity(isWorkoutOpacityFull ? 1 : 0)
                 .background(.black)
                 .onAppear {

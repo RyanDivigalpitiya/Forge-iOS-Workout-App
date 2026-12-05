@@ -89,7 +89,10 @@ struct ExerciseEditorContent: View {
 
     @EnvironmentObject var settings: GlobalSettings
     let bgColor = GlobalSettings.shared.bgColor // background colour
-    let fontTitleSize: CGFloat = 35
+    /// Add Exercise / Edit Exercise / Log Change. 32pt keeps the longest
+    /// ("Add Exercise", ~194pt) on one line in the narrowest title column
+    /// (iPhone SE, ~209pt); 35pt wrapped there and on the closed Duo.
+    let fontTitleSize: CGFloat = 32
     let darkGray = GlobalSettings.shared.editorDarkGray
     /// The sheet's own width, measured at its root. The header's side
     /// columns are 20% of it and the title takes the rest. Not UIScreen.main
@@ -105,6 +108,7 @@ struct ExerciseEditorContent: View {
     var body: some View {
         sheetContent
             .readingWidth(into: $sheetWidth)
+            .forgeSheetSpansSideColumn()
     }
 
     private var sheetContent: some View {

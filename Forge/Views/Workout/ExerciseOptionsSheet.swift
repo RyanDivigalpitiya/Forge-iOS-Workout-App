@@ -51,6 +51,7 @@ struct ExerciseOptionsSheet: View {
                     .transition(.opacity)
             }
         }
+        .forgeSheetSpansSideColumn()
         .presentationDetents(
             [menuDetent, .medium, homoModeDetent, .large],
             selection: $selectedDetent
