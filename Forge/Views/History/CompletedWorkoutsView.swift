@@ -45,9 +45,6 @@ struct CompletedWorkoutsView: View {
     @State private var selectedWorkoutId: UUID?
     /// The fold while the iPhone Duo is partly open (nil when flat/closed).
     @State private var fold: FoldDivision?
-    /// The list's safe-area insets: on the closed Duo the trailing one is
-    /// the side column, which the list scrolls under.
-    @State private var listSafeAreaInsets = EdgeInsets()
 
     private var showsDetailBeside: Bool { horizontalSizeClass == .regular }
 
@@ -428,14 +425,13 @@ struct CompletedWorkoutsView: View {
             }
             .onDelete(perform: completedWorkoutsViewModel.deleteCompletedWorkouts)
         }
-        // 20pt either side of the cards, like iPhone's default margin. The
-        // list scrolls under the Duo's side column, and an explicit content
-        // margin is measured from the list's edge, not the column's: add the
-        // column (the trailing safe-area inset) or the cards run under it,
-        // their backgrounds cut off at its edge and their dividers not.
-        .contentMargins(.leading, 20 + listSafeAreaInsets.leading, for: .scrollContent)
-        .contentMargins(.trailing, 20 + listSafeAreaInsets.trailing, for: .scrollContent)
-        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { listSafeAreaInsets = $0 }
+        // 20pt either side of the cards, like iPhone's default margin. On
+        // the closed Duo the margin is measured from the list's edge, which
+        // runs under the side column: the card runs under it too, and its
+        // background stops at the column's edge, square on that side (the
+        // look we want there). The rows' content keeps clear of the column,
+        // so their dividers stop at the same edge.
+        .contentMargins(.horizontal, 20, for: .scrollContent)
     }
 
     /// A history row's stats line, widest first: ViewThatFits takes the
