@@ -39,6 +39,9 @@ struct WorkoutInProgressView: View {
     /// list mid-rest (compact width; every rest starts expanded). The
     /// timer keeps running in the panel; set checkboxes stay locked.
     @State private var isRestPanelCollapsed = false
+    /// Counts taps on a checkbox the rest has locked; each one shakes the
+    /// timer (`ShakeEffect`) to say why nothing happened.
+    @State private var lockedSetTapCount = 0
     @State private var timerEnabled = false      // gates whether BreakTimerView is rendered
     @State private var timerVisible = false      // controls BreakTimerView's opacity
     /// True from a set's tap until its rest ends: the list's buttons
@@ -553,7 +556,11 @@ struct WorkoutInProgressView: View {
                                                     // Its tap area runs from the gap before
                                                     // it to the card's content edge.
                                                     Button(action: {
-                                                        handleSetTap(exerciseIndex: exerciseIndex, setIndex: setIndex)
+                                                        if isScrollViewDisabled {
+                                                            rejectLockedSetTap()
+                                                        } else {
+                                                            handleSetTap(exerciseIndex: exerciseIndex, setIndex: setIndex)
+                                                        }
                                                     }) {
                                                         Group {
                                                             if planViewModel.activePlan.exercises[exerciseIndex].sets[setIndex].completed {
@@ -583,8 +590,10 @@ struct WorkoutInProgressView: View {
                                                         .contentShape(Rectangle())
                                                     }
                                                     // Locked from a set's tap until its rest
-                                                    // ends, even while the list is browsed.
-                                                    .disabled(isScrollViewDisabled)
+                                                    // ends, even while the list is browsed:
+                                                    // dimmed, and a tap shakes the timer
+                                                    // (not .disabled, which would swallow it).
+                                                    .accessibilityHint(isScrollViewDisabled ? "Locked until the rest ends" : "")
                                                     // The circle has no text of its own.
                                                     .accessibilityLabel(
                                                         setCircleAccessibilityLabel(exerciseIndex: exerciseIndex, setIndex: setIndex)
@@ -826,6 +835,7 @@ struct WorkoutInProgressView: View {
                                     isCollapsed: true,
                                     onToggleCollapsed: { setRestPanelCollapsed(false) }
                                 )
+                                .modifier(ShakeEffect(animatableData: usesFloatingHeader ? 0 : lockedTapShake))
                                 .padding(.leading, cardContentInset)
                                 .padding(.trailing, cardContentInset + controlCentreInset - collapseToggleSize / 2)
                                 .padding(.top, usesFloatingHeader ? 0 : safeAreaTop)
@@ -835,6 +845,7 @@ struct WorkoutInProgressView: View {
         //                .padding(.bottom, 15)
                         .background(BlurView(style: .systemChromeMaterial))
                         .cornerRadius(topToolBarCornerRadius)
+                        .modifier(ShakeEffect(animatableData: usesFloatingHeader ? lockedTapShake : 0))
                         .padding(.horizontal, usesFloatingHeader ? 15 : 0)
                         .padding(.top, usesFloatingHeader ? floatingHeaderTop : 0)
                         // Cards scrolling up pass under the floating panel
@@ -1220,6 +1231,19 @@ struct WorkoutInProgressView: View {
     /// with the cards' content below it.
     private let cardContentInset: CGFloat = 17
 
+    private var lockedTapShake: CGFloat { CGFloat(lockedSetTapCount) }
+
+    /// A tap on a checkbox the rest has locked (the list is browsable
+    /// mid-rest: collapsed panel, or the open Duo): shake the timer, buzz,
+    /// and tell VoiceOver why nothing was ticked.
+    private func rejectLockedSetTap() {
+        withAnimation(.linear(duration: 0.4)) {
+            lockedSetTapCount += 1
+        }
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        AccessibilityNotification.Announcement("Locked until the rest ends").post()
+    }
+
     /// Shrinks the compact rest panel to header height so the list can be
     /// browsed mid-rest, or grows it back. The timer runs on either way.
     private func setRestPanelCollapsed(_ collapsed: Bool) {
@@ -1238,6 +1262,7 @@ struct WorkoutInProgressView: View {
                 breakTimer(axis: .vertical,
                            ringDiameter: min(restPaneWidth * 0.68, 260),
                            showsCancelButton: !usesSystemToolbar)
+                    .modifier(ShakeEffect(animatableData: lockedTapShake))
             } else {
                 UpNextPanel(next: findNextIncompleteSet(),
                             percentCompleted: percentCompleted,
@@ -1259,6 +1284,7 @@ struct WorkoutInProgressView: View {
                 breakTimer(axis: .horizontal,
                            ringDiameter: min(240, restBandHeight - 48),
                            showsCancelButton: !usesSystemToolbar)
+                    .modifier(ShakeEffect(animatableData: lockedTapShake))
             } else {
                 UpNextPanel(next: findNextIncompleteSet(),
                             percentCompleted: percentCompleted,
