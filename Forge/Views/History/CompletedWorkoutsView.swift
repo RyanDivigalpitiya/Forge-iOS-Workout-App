@@ -45,6 +45,9 @@ struct CompletedWorkoutsView: View {
     @State private var selectedWorkoutId: UUID?
     /// The fold while the iPhone Duo is partly open (nil when flat/closed).
     @State private var fold: FoldDivision?
+    /// The list's safe-area insets: on the closed Duo the trailing one is
+    /// the side column, which the list scrolls under.
+    @State private var listSafeAreaInsets = EdgeInsets()
 
     private var showsDetailBeside: Bool { horizontalSizeClass == .regular }
 
@@ -361,6 +364,10 @@ struct CompletedWorkoutsView: View {
         showsDetailBeside && workout.id == selectedWorkoutId
     }
 
+    /// The grouped list's default horizontal row inset: the gap between a
+    /// card's edge and its rows' content.
+    private static let listRowInset: CGFloat = 20
+
     private var historyList: some View {
         List {
             ForEach(completedWorkoutsViewModel.completedWorkouts.indices.reversed(), id: \.self) { completedWorkoutIndex in
@@ -394,11 +401,15 @@ struct CompletedWorkoutsView: View {
                             .padding(.bottom, 9)
 
                         // The narrow list column on the Duo's inner display
-                        // (portrait) can't fit "100% Done"; drop the word
-                        // rather than truncate the numbers.
+                        // (portrait) can't fit the full line: drop the word
+                        // "Done", then tighten, then drop the icons, rather
+                        // than let the line overflow the row (it then sits
+                        // off-centre and pushes the row's divider past the
+                        // card) or truncate the numbers.
                         ViewThatFits(in: .horizontal) {
-                            statsLine(for: completedWorkout, doneSuffix: " Done")
-                            statsLine(for: completedWorkout, doneSuffix: "")
+                            ForEach(StatsLineStyle.allCases, id: \.self) { style in
+                                statsLine(for: completedWorkout, style: style)
+                            }
                         }
                         .font(.subheadline)
                         .fontWeight(.bold)
@@ -406,41 +417,71 @@ struct CompletedWorkoutsView: View {
                         .padding(.bottom, 2)
                     }
                     .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .opacity(isAppeared ? 1 : 0)
                     .offset(x: isAppeared ? 0 : 24)
                 }
+                // Dividers run from the text to the card's trailing edge
+                // (iOS 27 stops them a row inset short of it).
+                .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] + Self.listRowInset }
                 .listRowBackground(isSelectedRow(completedWorkout) ? Color(white: 0.17) : bgColor)
             }
             .onDelete(perform: completedWorkoutsViewModel.deleteCompletedWorkouts)
         }
-        // A trailing safe-area inset (the Duo's side column) or a column
-        // edge otherwise swallows the grouped list's trailing margin, so
-        // the cards ran flush to it. Same 20pt as iPhone's default margin.
-        .contentMargins(.horizontal, 20, for: .scrollContent)
+        // 20pt either side of the cards, like iPhone's default margin. The
+        // list scrolls under the Duo's side column, and an explicit content
+        // margin is measured from the list's edge, not the column's: add the
+        // column (the trailing safe-area inset) or the cards run under it,
+        // their backgrounds cut off at its edge and their dividers not.
+        .contentMargins(.leading, 20 + listSafeAreaInsets.leading, for: .scrollContent)
+        .contentMargins(.trailing, 20 + listSafeAreaInsets.trailing, for: .scrollContent)
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { listSafeAreaInsets = $0 }
     }
 
-    private func statsLine(for completedWorkout: CompletedWorkout, doneSuffix: String) -> some View {
-        HStack {
-            Image(systemName: "clock.fill")
-                .resizable()
-                .frame(width: 13, height: 13)
-            Text("\(completedWorkoutsViewModel.format(timeInterval: completedWorkout.elapsedTime))")
-                .padding(.leading, -3)
-            Image(systemName: "checkmark.circle.fill")
-                .resizable()
-                .frame(width: 13, height: 13)
-                .padding(.leading,7)
-            Text("\(completedWorkout.completion)\(doneSuffix)")
-                .padding(.leading, -3)
-            Image(systemName: "flame.circle.fill")
-                .resizable()
-                .frame(width: 13, height: 13)
-                .padding(.leading, 7)
-            Text(completedWorkout.caloriesBurned.map { "\(Int($0.rounded())) Cal" } ?? "— Cal")
-                .padding(.leading, -3)
+    /// A history row's stats line, widest first: ViewThatFits takes the
+    /// first that fits the row.
+    private enum StatsLineStyle: CaseIterable {
+        case full, withoutDone, tight, textOnly
+
+        var doneSuffix: String { self == .full ? " Done" : "" }
+        var showsIcons: Bool { self != .textOnly }
+        /// Between an icon and its value.
+        var iconGap: CGFloat { self == .tight ? 3 : 5 }
+        /// Between one stat and the next.
+        var statGap: CGFloat {
+            switch self {
+            case .full, .withoutDone: 15
+            case .tight: 10
+            case .textOnly: 12
+            }
+        }
+    }
+
+    private func statsLine(for completedWorkout: CompletedWorkout, style: StatsLineStyle) -> some View {
+        HStack(spacing: style.statGap) {
+            stat(icon: "clock.fill",
+                 text: completedWorkoutsViewModel.format(timeInterval: completedWorkout.elapsedTime),
+                 style: style)
+            stat(icon: "checkmark.circle.fill",
+                 text: "\(completedWorkout.completion)\(style.doneSuffix)",
+                 style: style)
+            stat(icon: "flame.circle.fill",
+                 text: completedWorkout.caloriesBurned.map { "\(Int($0.rounded())) Cal" } ?? "— Cal",
+                 style: style)
         }
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func stat(icon: String, text: String, style: StatsLineStyle) -> some View {
+        HStack(spacing: style.iconGap) {
+            if style.showsIcons {
+                Image(systemName: icon)
+                    .resizable()
+                    .frame(width: 13, height: 13)
+            }
+            Text(text)
+        }
     }
 
     /// Single rolled-up boolean covering every navigation/sheet target
