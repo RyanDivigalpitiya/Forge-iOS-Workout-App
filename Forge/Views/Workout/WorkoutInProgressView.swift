@@ -73,6 +73,9 @@ struct WorkoutInProgressView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.forgeBarsAreVertical) private var barsAreVertical
     @State private var reorderDetent: PresentationDetent = .medium
+    /// The fold while the iPhone Duo is partly open, in the workout area's
+    /// coordinates (nil when flat or closed).
+    @State private var fold: FoldDivision?
     /// SE-class phones (4.7" / 667pt tall) don't have room for the in-ring
     /// cancel button below the break timer + Up Next + safe-area padding.
     /// On these phones the cancel-timer X moves up to the top toolbar,
@@ -102,7 +105,16 @@ struct WorkoutInProgressView: View {
     private var usesRestPane: Bool { isRegularWidth && containerSize.width > containerSize.height }
     /// Regular width, taller than wide: the rest timer is a band above the list.
     private var usesRestBand: Bool { isRegularWidth && !usesRestPane }
-    private var restBandHeight: CGFloat { usesRestBand ? 236 : 0 }
+    private var restBandHeight: CGFloat {
+        guard usesRestBand else { return 0 }
+        // Propped like a laptop (tabletop): the title and timer take the
+        // whole top half, to read from the bench; the list starts below
+        // the fold.
+        if let fold, fold.isHorizontal {
+            return max(236, fold.frame.minY - 16 - headerBlockHeight)
+        }
+        return 236
+    }
     /// The title / elapsed / % block. 163pt fits the row of 44pt buttons it
     /// carries with custom bars; with the system toolbar it holds text only.
     private var headerBlockHeight: CGFloat { usesSystemToolbar ? 104 : 163 }
@@ -123,9 +135,18 @@ struct WorkoutInProgressView: View {
     /// on the custom-bar layout; don't tune it without re-checking chat-
     /// keyboard avoidance.
     private var listTopSpacing: CGFloat {
-        usesSystemToolbar
+        if usesRestBand, let fold, fold.isHorizontal {
+            return fold.frame.maxY + 8
+        }
+        return usesSystemToolbar
             ? 16 + headerBlockHeight + restBandHeight + 8
             : 118 + restBandHeight
+    }
+    /// Held like a book: the list ends where the fold begins and the rest
+    /// pane starts where it ends, so nothing sits in the fold.
+    private var bookFold: FoldDivision? {
+        guard usesRestPane, let fold, fold.isVertical else { return nil }
+        return fold
     }
     private var topToolBarCornerRadius: CGFloat {
         if usesRestBand { return 30 }
@@ -753,11 +774,17 @@ struct WorkoutInProgressView: View {
                         .ignoresSafeArea(.keyboard)
                     }
                 }
+                .frame(width: bookFold?.frame.minX)
+                if let bookFold {
+                    Color.clear
+                        .frame(width: bookFold.frame.width)
+                }
                 if usesRestPane {
                     restPane
-                        .frame(width: restPaneWidth)
+                        .frame(width: bookFold == nil ? restPaneWidth : nil)
                 }
                 }
+                .readingFold(into: $fold)
                 .opacity(isWorkoutOpacityFull ? 1 : 0)
                 .background(.black)
                 .onAppear {
@@ -1062,7 +1089,7 @@ struct WorkoutInProgressView: View {
         ZStack {
             if timerEnabled {
                 breakTimer(axis: .horizontal,
-                           ringDiameter: 170,
+                           ringDiameter: min(240, restBandHeight - 48),
                            showsCancelButton: !usesSystemToolbar)
             } else {
                 UpNextPanel(next: findNextIncompleteSet(),

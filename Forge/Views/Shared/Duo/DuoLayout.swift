@@ -60,3 +60,39 @@ extension View {
         }
     }
 }
+
+/// Where a partial fold divides a view, in that view's own coordinates.
+/// iPhone Duo reports the fold as an active "division" reserved region
+/// while it is partly open; flat or closed there is none.
+struct FoldDivision: Equatable {
+    /// The region to keep controls out of (margins included).
+    let frame: CGRect
+    /// Held like a book: a vertical strip, content side by side.
+    var isVertical: Bool { frame.height > frame.width }
+    /// Propped like a laptop: a horizontal strip, content above and below.
+    var isHorizontal: Bool { !isVertical }
+}
+
+extension View {
+    /// Reads the active fold (if any) crossing this view into `fold`.
+    /// Apple: lay out around the fold with reserved regions, never from
+    /// the hinge angle. No-op before iOS 27.1 or without the Xcode 27 SDK.
+    @ViewBuilder
+    func readingFold(into fold: Binding<FoldDivision?>) -> some View {
+        #if compiler(>=6.4)
+        if #available(iOS 27.1, *) {
+            onGeometryChange(for: FoldDivision?.self) { proxy in
+                proxy.reservedRegions(kind: .division)
+                    .first(where: \.isActive)
+                    .map { FoldDivision(frame: $0.frame) }
+            } action: { newFold in
+                fold.wrappedValue = newFold
+            }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}

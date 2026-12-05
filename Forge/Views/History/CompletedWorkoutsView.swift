@@ -43,6 +43,8 @@ struct CompletedWorkoutsView: View {
     /// Regular width (the iPhone Duo's inner display): the selected past
     /// workout shows beside the list instead of in a sheet.
     @State private var selectedWorkoutId: UUID?
+    /// The fold while the iPhone Duo is partly open (nil when flat/closed).
+    @State private var fold: FoldDivision?
 
     private var showsDetailBeside: Bool { horizontalSizeClass == .regular }
 
@@ -276,15 +278,24 @@ struct CompletedWorkoutsView: View {
         if showsDetailBeside {
             GeometryReader { proxy in
                 HStack(spacing: 0) {
-                    historyList
-                        .frame(width: listColumnWidth(forTotal: proxy.size.width))
-                    Rectangle()
-                        .fill(Color(white: 0.11))
-                        .frame(width: 1)
-                        .ignoresSafeArea(edges: .bottom)
+                    if let fold, fold.isVertical {
+                        // Held like a book: one column each side of the fold.
+                        historyList
+                            .frame(width: fold.frame.minX)
+                        Color.clear
+                            .frame(width: fold.frame.width)
+                    } else {
+                        historyList
+                            .frame(width: listColumnWidth(forTotal: proxy.size.width))
+                        Rectangle()
+                            .fill(Color(white: 0.11))
+                            .frame(width: 1)
+                            .ignoresSafeArea(edges: .bottom)
+                    }
                     detailColumn
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .readingFold(into: $fold)
             }
             .onAppear { selectNewestIfNeeded() }
             .onChange(of: completedWorkoutsViewModel.completedWorkouts.map(\.id)) { _, _ in
