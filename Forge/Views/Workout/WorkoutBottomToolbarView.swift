@@ -1,7 +1,9 @@
 import SwiftUI
 
 /// Bottom toolbar shown during an active workout: Add | Done | Edit.
-/// Owns the sheet presentations for ExerciseEditorView (Add) and ReorderDeleteView (Edit).
+/// The workout view presents the sheets (ExerciseEditorView for Add,
+/// ReorderDeleteView for Edit): on iPhone Duo these buttons can move into
+/// the side column and this bar is then not drawn at all.
 /// The Add and Edit buttons are disabled while the break timer is active.
 ///
 /// In a collab session, the chat panel + Open/Minimize Chat row are
@@ -11,24 +13,14 @@ import SwiftUI
 /// (via `.ignoresSafeArea(.keyboard)` applied at the call site).
 struct WorkoutBottomToolbarView: View {
 
-    @Binding var exerciseEditorIsPresented: Bool
-    @Binding var reorderDeleteViewPresented: Bool
-
     let isDoneCheckMarkVisible: Bool
     let timerEnabled: Bool
-    let exerciseCount: Int
     let onAddTapped: () -> Void
     let onDoneTapped: () -> Void
+    let onEditTapped: () -> Void
 
     @EnvironmentObject var settings: GlobalSettings
     private let bottomToolbarHeight = GlobalSettings.shared.bottomToolbarHeight
-
-    /// Initial detent for the reorder/delete sheet. Set by the Edit button
-    /// action right before the sheet presents — `.large` when the plan has
-    /// more than 4 exercises (so the user doesn't have to drag up to see
-    /// them all), `.medium` otherwise. The user can still drag between
-    /// `.medium` and `.large` once the sheet is open.
-    @State private var reorderDetent: PresentationDetent = .medium
 
     var body: some View {
         VStack {
@@ -47,10 +39,6 @@ struct WorkoutBottomToolbarView: View {
                     }
                     .foregroundColor(settings.fgColor)
                     .disabled(timerEnabled)
-                    .sheet(isPresented: $exerciseEditorIsPresented) {
-                        ExerciseEditorView()
-                            .environment(\.colorScheme, .dark)
-                    }
                 }
                 .frame(maxWidth: .infinity)
                 .opacity(timerEnabled ? 0 : 1)
@@ -88,10 +76,9 @@ struct WorkoutBottomToolbarView: View {
 
                 // REORDER BUTTON
                 HStack {
-                    Button(action: {
-                        reorderDetent = exerciseCount > 4 ? .large : .medium
-                        reorderDeleteViewPresented = true
-                    }) {
+                    // The workout view opens the reorder sheet at .large when
+                    // the plan has more than 4 exercises, .medium otherwise.
+                    Button(action: { onEditTapped() }) {
                         Image(systemName: "arrow.up.arrow.down.circle.fill")
                             .resizable()
                             .frame(width: 15, height: 15)
@@ -102,11 +89,6 @@ struct WorkoutBottomToolbarView: View {
                     }
                     .foregroundColor(settings.fgColor)
                     .disabled(timerEnabled)
-                    .sheet(isPresented: $reorderDeleteViewPresented) {
-                        ReorderDeleteView(mode: .exercise)
-                            .presentationDetents([.medium, .large], selection: $reorderDetent)
-                            .environment(\.colorScheme, .dark)
-                    }
                 }
                 .frame(maxWidth: .infinity)
                 .opacity(timerEnabled ? 0 : 1)
