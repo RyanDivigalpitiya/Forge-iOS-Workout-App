@@ -186,6 +186,20 @@ struct WorkoutInProgressView: View {
     // HStack for the avatar gutter overlay.
     let gutterWidth: CGFloat = 52
 
+    // Set rows read right to left: the checkbox sits at the card's trailing
+    // edge, in reach of the thumb. The ellipsis, the checkboxes and the rest
+    // dots share one centre line, `controlCentreInset` in from the card's
+    // trailing content edge (the ellipsis's own centre: 25pt, 8pt in).
+    let ellipsisSize: CGFloat = 25
+    let controlCentreInset: CGFloat = 8 + 25 / 2
+    /// Trailing padding that centres a `setButtonSize`-wide checkbox or rest
+    /// connector on that line.
+    var controlTrailingInset: CGFloat { controlCentreInset - setButtonSize / 2 }
+    /// Gap between the set's text (or "Rest") and the first checkbox column.
+    let setTextToControlGap: CGFloat = 19
+    /// Gap between the friend's checkbox column and yours (joint mode).
+    let peerToMyControlGap: CGFloat = 8
+
     @State private var isWorkoutDone: Bool = false
     @State private var showCancelConfirmation: Bool = false
     @State private var showFinishConfirmation: Bool = false
@@ -456,10 +470,10 @@ struct WorkoutInProgressView: View {
                                             }) {
                                                 Image(systemName: "ellipsis.circle.fill")
                                                     .resizable()
-                                                    .frame(width: 25, height: 25)
+                                                    .frame(width: ellipsisSize, height: ellipsisSize)
                                                     .foregroundColor(settings.fgColor)
                                                     .padding(.top,5)
-                                                    .padding(.trailing, 8)
+                                                    .padding(.trailing, controlCentreInset - ellipsisSize / 2)
                                             }
                                             .accessibilityLabel("Options for \(planViewModel.activePlan.exercises[exerciseIndex].name)")
 
@@ -469,57 +483,11 @@ struct WorkoutInProgressView: View {
                                         VStack(spacing: 0){
                                             ForEach(planViewModel.activePlan.exercises[exerciseIndex].sets.indices, id: \.self) { setIndex in
                                                 HStack(spacing: 0) {
-                                                    // PEER CHECKBOX (joint mode only) — grey circle
-                                                    // filled with a grey checkmark when the peer
-                                                    // has completed this set. Non-interactive —
-                                                    // just a status mirror.
-                                                    if sessionClient.isPaired {
-                                                        peerCompletionCircle(
-                                                            exerciseIndex: exerciseIndex,
-                                                            setIndex: setIndex
-                                                        )
-                                                    }
-
-                                                    // SET BUTTON
-                                                    // marks set.completed to TRUE OR FALSE
-                                                    Button(action: {
-                                                        handleSetTap(exerciseIndex: exerciseIndex, setIndex: setIndex)
-                                                    }) {
-                                                        if planViewModel.activePlan.exercises[exerciseIndex].sets[setIndex].completed {
-                                                            ZStack {
-                                                                Image(systemName: "checkmark")
-                                                                    .resizable()
-                                                                    .frame(width: 13, height: 11)
-                                                                    .fontWeight(.bold)
-                                                                    .foregroundColor(settings.fgColor)
-                                                                    .padding(.top,1)
-                                                                    .padding(.trailing, 16)
-                                                                Circle()
-                                                                    .stroke(lineWidth: 2)
-                                                                    .frame(width: setButtonSize, height: setButtonSize)
-                                                                    .foregroundColor(settings.fgColor)
-                                                                    .padding(.trailing, 16)
-                                                            }
-                                                            .opacity(0.5)
-                                                        } else {
-                                                            Circle()
-                                                                .stroke(lineWidth: 2)
-                                                                .frame(width: setButtonSize, height: setButtonSize)
-                                                                .foregroundColor(settings.fgColor)
-                                                                .padding(.trailing, 16)
-                                                        }
-                                                
-                                                    }
-                                                    .padding(.trailing, 3)
-                                                    // The circle has no text of its own.
-                                                    .accessibilityLabel(
-                                                        setCircleAccessibilityLabel(exerciseIndex: exerciseIndex, setIndex: setIndex)
-                                                    )
-
-                                                    
                                                     // SET ROW BUTTON — tapping the
-                                                    // Set # chip + weight x reps
-                                                    // area opens the editor.
+                                                    // weight x reps + Set # chip
+                                                    // area opens the editor. Its
+                                                    // contents are right-justified
+                                                    // against the checkboxes.
                                                     Button(action: {
                                                         openExerciseLogEditor(exerciseIndex: exerciseIndex, focusName: false)
                                                     }) {
@@ -538,6 +506,57 @@ struct WorkoutInProgressView: View {
                                                         )
                                                     }
                                                     .buttonStyle(.plain)
+
+                                                    // PEER CHECKBOX (joint mode only) — grey circle
+                                                    // filled with a grey checkmark when the peer
+                                                    // has completed this set. Non-interactive —
+                                                    // just a status mirror. It sits inside yours,
+                                                    // which keeps the reachable edge.
+                                                    if sessionClient.isPaired {
+                                                        peerCompletionCircle(
+                                                            exerciseIndex: exerciseIndex,
+                                                            setIndex: setIndex
+                                                        )
+                                                        .padding(.leading, setTextToControlGap)
+                                                    }
+
+                                                    // SET BUTTON
+                                                    // marks set.completed to TRUE OR FALSE.
+                                                    // Its tap area runs from the gap before
+                                                    // it to the card's content edge.
+                                                    Button(action: {
+                                                        handleSetTap(exerciseIndex: exerciseIndex, setIndex: setIndex)
+                                                    }) {
+                                                        Group {
+                                                            if planViewModel.activePlan.exercises[exerciseIndex].sets[setIndex].completed {
+                                                                ZStack {
+                                                                    Image(systemName: "checkmark")
+                                                                        .resizable()
+                                                                        .frame(width: 13, height: 11)
+                                                                        .fontWeight(.bold)
+                                                                        .foregroundColor(settings.fgColor)
+                                                                        .padding(.top,1)
+                                                                    Circle()
+                                                                        .stroke(lineWidth: 2)
+                                                                        .frame(width: setButtonSize, height: setButtonSize)
+                                                                        .foregroundColor(settings.fgColor)
+                                                                }
+                                                                .opacity(0.5)
+                                                            } else {
+                                                                Circle()
+                                                                    .stroke(lineWidth: 2)
+                                                                    .frame(width: setButtonSize, height: setButtonSize)
+                                                                    .foregroundColor(settings.fgColor)
+                                                            }
+                                                        }
+                                                        .padding(.leading, sessionClient.isPaired ? peerToMyControlGap : setTextToControlGap)
+                                                        .padding(.trailing, controlTrailingInset)
+                                                        .contentShape(Rectangle())
+                                                    }
+                                                    // The circle has no text of its own.
+                                                    .accessibilityLabel(
+                                                        setCircleAccessibilityLabel(exerciseIndex: exerciseIndex, setIndex: setIndex)
+                                                    )
                                                 }
                                                 .frame(height: setRowHeight)
                                                 .anchorPreference(
@@ -643,6 +662,7 @@ struct WorkoutInProgressView: View {
                                                 .frame(width: 44, height: 44)
                                                 .contentShape(Rectangle())
                                         }
+                                        .accessibilityLabel("Skip Rest")
                                         .padding(.leading, 5)
                                     } else {
                                         Button(action: { showCancelConfirmation = true }) {
@@ -1899,28 +1919,30 @@ extension WorkoutInProgressView {
 
     /// The horizontal rest-break row that sits between set rows (within an
     /// exercise) and at the bottom of every exercise card except the last
-    /// (between exercises). Peer / user connector columns + "Rest (Xs)"
-    /// label. Wrapped in a Button so tapping anywhere on the row opens
+    /// (between exercises). "Rest (Xs)" label + peer / user connector
+    /// columns, right-justified like the set rows. Wrapped in a Button so tapping anywhere on the row opens
     /// the break-duration picker — replaces the timer icon that used to
     /// live in the top toolbar.
     @ViewBuilder
     private func restBreakRow(exerciseIndex: Int, setIndex: Int) -> some View {
         let displayDuration = breakDurationForGap(exerciseIndex: exerciseIndex, setIndex: setIndex)
         Button(action: { showTimerSettings = true }) {
+            // Mirrors the set row: label right-justified, then the
+            // connector(s) under the checkbox column(s).
             HStack(spacing: 0) {
-                if sessionClient.isPaired {
-                    restConnectorColumn()
-                        .padding(.trailing, 8)
-                }
-                restConnectorColumn()
-                    .padding(.trailing, 16)
+                Spacer()
                 Text("Rest ( \(displayDuration)s )")
                     .font(.system(size: 14))
                     .fontWeight(.bold)
                     .foregroundColor(darkGray)
                     .padding(.vertical, 15)
-                    .padding(.leading, 3)
-                Spacer()
+                if sessionClient.isPaired {
+                    restConnectorColumn()
+                        .padding(.leading, setTextToControlGap)
+                }
+                restConnectorColumn()
+                    .padding(.leading, sessionClient.isPaired ? peerToMyControlGap : setTextToControlGap)
+                    .padding(.trailing, controlTrailingInset)
             }
             .frame(height: restRowHeight)
             .contentShape(Rectangle())
@@ -1956,12 +1978,10 @@ extension WorkoutInProgressView {
                     .fontWeight(.bold)
                     .foregroundColor(Color.gray)
                     .padding(.top, 1)
-                    .padding(.trailing, 8)
                 Circle()
                     .stroke(lineWidth: 2)
                     .frame(width: setButtonSize, height: setButtonSize)
                     .foregroundColor(Color.gray)
-                    .padding(.trailing, 8)
             }
             .opacity(0.5)
         } else {
@@ -1969,7 +1989,6 @@ extension WorkoutInProgressView {
                 .stroke(lineWidth: 2)
                 .frame(width: setButtonSize, height: setButtonSize)
                 .foregroundColor(Color.gray)
-                .padding(.trailing, 8)
         }
     }
 
