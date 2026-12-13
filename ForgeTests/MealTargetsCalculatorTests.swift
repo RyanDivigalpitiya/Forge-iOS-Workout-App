@@ -124,41 +124,118 @@ struct MealTargetsCalculatorTests {
         return (daily, meals)
     }
 
+    private func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-9 }
+
+    private func close(_ a: Macros, _ b: Macros) -> Bool {
+        MacroKind.allCases.allSatisfy { close(a[$0], b[$0]) }
+    }
+
+    /// The calories in a meal's protein, carbs and fat, as a share of its
+    /// calories: 1 when they agree.
+    private func agreement(_ m: Macros) -> Double {
+        (m.protein * 4 + m.carbs * 4 + m.fat * 9) / m.calories
+    }
+
     @Test func raisingAMealTakesFromTheLargestUnlockedOther() {
         let (daily, meals) = evenMeals(locks: [true, false, false, false])
-        let adjusted = MealTargetsCalculator.adjust(meals, index: 1, kind: .calories, direction: 1)
+        let adjusted = MealTargetsCalculator.adjust(meals, index: 1, kind: .calories, direction: 1, daily: daily)
         #expect(adjusted.map(\.macros.calories) == [750, 755, 745, 750])
+        // Meal 2 gave 5 of its 750 cal, and that share of its macros with them.
+        #expect(close(adjusted[1].macros, meals[1].macros + meals[2].macros * (5.0 / 750)))
+        #expect(close(adjusted[2].macros, meals[2].macros * (745.0 / 750)))
         #expect(MealTargetsCalculator.mismatch(daily: daily, meals: adjusted) == .zero)
+    }
+
+    @Test func cuttingAMealsCaloriesCutsItsMacrosInProportion() {
+        let (daily, meals) = evenMeals()
+        var adjusted = meals
+        for _ in 0..<130 { adjusted = MealTargetsCalculator.adjust(adjusted, index: 0, kind: .calories, direction: -1, daily: daily) }
+        #expect(adjusted[0].macros.calories == 100)
+        #expect(close(adjusted[0].macros, meals[0].macros * (100.0 / 750)))
+        #expect(MealTargetsCalculator.displayed(adjusted)[0] == Macros(calories: 100, protein: 6, carbs: 13, fat: 3))
+        // The other meals took the 650 cal, with the macros that came with them.
+        #expect(adjusted[1...].map(\.macros.calories).reduce(0, +) == 2900)
+        #expect(MealTargetsCalculator.mismatch(daily: daily, meals: adjusted) == .zero)
+        for meal in adjusted { #expect(abs(agreement(meal.macros) - 1) < 0.02) }
     }
 
     @Test func loweringAMealGivesToTheSmallestUnlockedOther() {
         let (daily, meals) = evenMeals()
-        let adjusted = MealTargetsCalculator.adjust(meals, index: 0, kind: .carbs, direction: -1)
+        let adjusted = MealTargetsCalculator.adjust(meals, index: 0, kind: .carbs, direction: -1, daily: daily)
         #expect(adjusted.map(\.macros.carbs) == [95, 96, 96, 96])
+        // The gram of carbs takes its 4 cal with it.
+        #expect(adjusted.map(\.macros.calories) == [746, 750, 750, 754])
+        #expect(MealTargetsCalculator.mismatch(daily: daily, meals: adjusted) == .zero)
+    }
+
+    @Test func aGramOfFatCarriesNineCalories() {
+        let (daily, meals) = evenMeals()
+        let adjusted = MealTargetsCalculator.adjust(meals, index: 0, kind: .fat, direction: 1, daily: daily)
+        #expect(adjusted.map(\.macros.fat) == [22, 20, 21, 20])
+        #expect(adjusted.map(\.macros.calories) == [759, 741, 750, 750])
         #expect(MealTargetsCalculator.mismatch(daily: daily, meals: adjusted) == .zero)
     }
 
     @Test func repeatedTapsSpreadAcrossTheOthers() {
-        let (_, meals) = evenMeals()
+        let (daily, meals) = evenMeals()
         var adjusted = meals
-        for _ in 0..<3 { adjusted = MealTargetsCalculator.adjust(adjusted, index: 0, kind: .protein, direction: 1) }
+        for _ in 0..<3 { adjusted = MealTargetsCalculator.adjust(adjusted, index: 0, kind: .protein, direction: 1, daily: daily) }
         #expect(adjusted.map(\.macros.protein) == [48, 44, 44, 44])
+        #expect(adjusted.map(\.macros.calories) == [762, 746, 746, 746])
     }
 
     @Test func withTheOthersLockedTheMealsStopAddingUp() {
-        let (daily, meals) = evenMeals(locks: [true, true, true, false])
-        var adjusted = meals
-        for _ in 0..<5 { adjusted = MealTargetsCalculator.adjust(adjusted, index: 3, kind: .calories, direction: -1) }
-        for _ in 0..<50 { adjusted = MealTargetsCalculator.adjust(adjusted, index: 3, kind: .protein, direction: 1) }
-        #expect(adjusted[3].macros.calories == 725)
-        #expect(adjusted[3].macros.protein == 95)
-        #expect(MealTargetsCalculator.mismatch(daily: daily, meals: adjusted) == Macros(calories: -25, protein: 50, carbs: 0, fat: 0))
+        let meal = Macros(calories: 1000, protein: 60, carbs: 100, fat: 30)
+        let daily = meal + meal
+        var adjusted = [MealTarget(macros: meal, locked: true), MealTarget(macros: meal, locked: false)]
+        for _ in 0..<20 { adjusted = MealTargetsCalculator.adjust(adjusted, index: 1, kind: .calories, direction: -1, daily: daily) }
+        #expect(close(adjusted[1].macros, Macros(calories: 900, protein: 54, carbs: 90, fat: 27)))
+        #expect(MealTargetsCalculator.mismatch(daily: daily, meals: adjusted) == Macros(calories: -100, protein: -6, carbs: -10, fat: -3))
+        adjusted = MealTargetsCalculator.adjust(adjusted, index: 1, kind: .protein, direction: 1, daily: daily)
+        #expect(MealTargetsCalculator.mismatch(daily: daily, meals: adjusted) == Macros(calories: -96, protein: -5, carbs: -10, fat: -3))
+    }
+
+    @Test func anEmptyMealTakesTheGiversMix() {
+        let daily = Macros(calories: 1000, protein: 50, carbs: 100, fat: 40)
+        let meals = [MealTarget(macros: .zero, locked: false), MealTarget(macros: daily, locked: false)]
+        let adjusted = MealTargetsCalculator.adjust(meals, index: 0, kind: .calories, direction: 1, daily: daily)
+        #expect(close(adjusted[0].macros, Macros(calories: 5, protein: 0.25, carbs: 0.5, fat: 0.2)))
+        #expect(close(adjusted[1].macros, Macros(calories: 995, protein: 49.75, carbs: 99.5, fat: 39.8)))
+    }
+
+    @Test func anEmptyMealWithNoGiverGrowsInTheDaysMix() {
+        let daily = Macros(calories: 3000, protein: 180, carbs: 383, fat: 83)
+        let meals = [MealTarget(macros: .zero, locked: false),
+                     MealTarget(macros: Macros(calories: 1000, protein: 60, carbs: 100, fat: 30), locked: true)]
+        let adjusted = MealTargetsCalculator.adjust(meals, index: 0, kind: .calories, direction: 1, daily: daily)
+        #expect(close(adjusted[0].macros, daily * (5.0 / 3000)))
+        #expect(adjusted[1] == meals[1])
     }
 
     @Test func aMealNeverGoesBelowZero() {
         let meals = [MealTarget(macros: .zero, locked: false), MealTarget(macros: Macros(calories: 100, protein: 0, carbs: 0, fat: 0), locked: false)]
-        let adjusted = MealTargetsCalculator.adjust(meals, index: 0, kind: .calories, direction: -1)
+        let adjusted = MealTargetsCalculator.adjust(meals, index: 0, kind: .calories, direction: -1, daily: .zero)
         #expect(adjusted == meals)
+    }
+
+    @Test func shownTargetsAreWholeNumbersThatAddUp() {
+        func meals(_ protein: [Double]) -> [MealTarget] {
+            protein.map { MealTarget(macros: Macros(calories: 0, protein: $0, carbs: 0, fat: 0), locked: false) }
+        }
+        // Plain rounding would show 38 × 4 = 152 against a total of 150.
+        #expect(MealTargetsCalculator.displayed(meals([37.5, 37.5, 37.5, 37.5])).map(\.protein) == [38, 38, 37, 37])
+        #expect(MealTargetsCalculator.displayed(meals([115.2, 86.4, 86.4, 95])).map(\.protein) == [115, 87, 86, 95])
+        #expect(MealTargetsCalculator.displayed(meals([37.999999999, 45.000000001])).map(\.protein) == [38, 45])
+        #expect(MealTargetsCalculator.displayed(meals([45, 45, 45, 45])).map(\.protein) == [45, 45, 45, 45])
+    }
+
+    @Test func resplitAroundAFractionalLockedMealStillAddsUp() {
+        let daily = Macros(calories: 3000, protein: 180, carbs: 383, fat: 83)
+        let locked = MealTarget(macros: Macros(calories: 604, protein: 37.6, carbs: 95.25, fat: 20.4), locked: true)
+        let free = MealTarget(macros: .zero, locked: false)
+        let meals = MealTargetsCalculator.resplit(daily: daily, meals: [locked, free, free, free])
+        #expect(meals[1...].map(\.macros.calories) == [801, 800, 795])
+        #expect(close(Macros.sum(meals.map(\.macros)), daily))
     }
 
     @Test func resizingKeepsSurvivingMealsAndTheirLocks() {

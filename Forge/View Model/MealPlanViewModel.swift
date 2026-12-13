@@ -52,9 +52,15 @@ final class MealPlanViewModel: ObservableObject {
 
     var mealTargetsAddUp: Bool { targetsMismatch.isZero }
 
+    /// Every meal's target as the screens show it: whole numbers that add up
+    /// to the daily targets. The stored targets carry fractions of a gram.
+    var shownMealTargets: [Macros] {
+        targets.map { MealTargetsCalculator.displayed($0.meals) } ?? []
+    }
+
     func mealTarget(at slot: Int) -> Macros? {
-        guard let targets, targets.meals.indices.contains(slot) else { return nil }
-        return targets.meals[slot].macros
+        let shown = shownMealTargets
+        return shown.indices.contains(slot) ? shown[slot] : nil
     }
 
     func meal(at slot: Int) -> Meal? {
@@ -114,32 +120,40 @@ final class MealPlanViewModel: ObservableObject {
         saveAll()
     }
 
-    /// One notch on a meal's target; an unlocked other meal makes up for it.
+    /// One notch on a meal's target, the rest of the meal moving with it; an
+    /// unlocked other meal makes up for it.
     func adjustMealTarget(slot: Int, kind: MacroKind, direction: Int) {
-        guard var t = targets else { return }
-        t.meals = MealTargetsCalculator.adjust(t.meals, index: slot, kind: kind, direction: direction)
+        guard var t = targets, let daily else { return }
+        t.meals = MealTargetsCalculator.adjust(t.meals, index: slot, kind: kind, direction: direction,
+                                               daily: daily.macros)
         targets = t
         save(targets, key: Self.targetsKey)
     }
 
-    /// A wheel jump: as many one-notch adjustments as it takes to reach
-    /// `value`, each made up by an unlocked other meal, saved once.
+    /// A wheel jump: as many one-notch adjustments as it takes to get from
+    /// the shown value to `value`, each made up by an unlocked other meal,
+    /// saved once.
     func setMealTarget(slot: Int, kind: MacroKind, to value: Double) {
-        guard var t = targets, t.meals.indices.contains(slot) else { return }
-        let notches = Int(((value - t.meals[slot].macros[kind]) / kind.targetNotch).rounded())
+        guard var t = targets, let daily, let shown = mealTarget(at: slot) else { return }
+        let notches = Int(((value - shown[kind]) / kind.targetNotch).rounded())
         guard notches != 0 else { return }
         for _ in 0..<abs(notches) {
-            t.meals = MealTargetsCalculator.adjust(t.meals, index: slot, kind: kind, direction: notches.signum())
+            t.meals = MealTargetsCalculator.adjust(t.meals, index: slot, kind: kind, direction: notches.signum(),
+                                                   daily: daily.macros)
         }
         targets = t
         save(targets, key: Self.targetsKey)
     }
 
-    /// True when every meal is unlocked and the daily targets are split evenly.
+    /// True when every meal is unlocked and the daily targets are split evenly
+    /// (to a thousandth: moving a notch out and back can leave float dust).
     var mealSplitIsEven: Bool {
         guard let t = targets, let daily else { return true }
         let unlocked = t.meals.map { MealTarget(macros: $0.macros, locked: false) }
-        return t.meals == MealTargetsCalculator.resplit(daily: daily.macros, meals: unlocked)
+        let even = MealTargetsCalculator.resplit(daily: daily.macros, meals: unlocked)
+        return zip(t.meals, even).allSatisfy { meal, evenMeal in
+            !meal.locked && MacroKind.allCases.allSatisfy { abs(meal.macros[$0] - evenMeal.macros[$0]) < 0.001 }
+        }
     }
 
     /// Reset: unlock every meal and split the daily targets evenly again.

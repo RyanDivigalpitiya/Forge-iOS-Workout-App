@@ -46,6 +46,15 @@ enum MacroKind: Int, CaseIterable, Identifiable, Codable {
     /// One tap on a food card's stepper.
     var foodStep: Double { self == .calories ? 10 : 1 }
 
+    /// Calories in one gram: protein and carbs 4, fat 9 (1 for calories).
+    var caloriesPerGram: Double {
+        switch self {
+        case .calories: return 1
+        case .protein, .carbs: return 4
+        case .fat: return 9
+        }
+    }
+
     /// The smallest gap still counted as on target.
     var minimumTolerance: Double { self == .calories ? 20 : 2 }
 

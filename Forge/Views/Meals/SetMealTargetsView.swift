@@ -344,7 +344,7 @@ struct SetMealTargetsView: View {
                         .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(MealStyle.titleGrey)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Split evenly. Change a meal and the unlocked ones make up the difference.")
+                    Text("Split evenly. A meal's protein, carbs and fat move with its calories, and the unlocked meals make up the difference.")
                         .font(.system(size: 13))
                         .foregroundStyle(MealStyle.secondary)
                         .multilineTextAlignment(.center)
@@ -375,6 +375,8 @@ struct SetMealTargetsView: View {
 
     private func mealTargetCard(_ t: MealTargetsSettings, slot: Int) -> some View {
         let target = t.meals[slot]
+        // Whole numbers that add up; the stored targets carry fractions of a gram.
+        let shown = mealPlan.mealTarget(at: slot) ?? target.macros.rounded
         return VStack(spacing: 12) {
             HStack(spacing: 10) {
                 Text("Meal \(slot + 1)")
@@ -393,9 +395,9 @@ struct SetMealTargetsView: View {
                     VStack(spacing: 8) {
                         MacroLabelChip(text: kind.title)
                         WheelStepperColumn(label: "Meal \(slot + 1) \(kind.title.lowercased())",
-                                           selection: Binding(get: { Int(target.macros[kind].rounded()) },
+                                           selection: Binding(get: { Int(shown[kind]) },
                                                               set: { mealPlan.setMealTarget(slot: slot, kind: kind, to: Double($0)) }),
-                                           options: mealTargetOptions(kind, current: target.macros[kind]),
+                                           options: mealTargetOptions(kind, current: shown[kind]),
                                            display: { "\($0)" + kind.unitSuffix },
                                            width: mealColumnWidth)
                     }

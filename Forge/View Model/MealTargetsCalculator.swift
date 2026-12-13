@@ -69,24 +69,40 @@ enum MealTargetsCalculator {
         guard !free.isEmpty else { return result }
         for kind in MacroKind.allCases {
             let lockedSum = meals.filter(\.locked).reduce(0) { $0 + $1.macros[kind] }
-            let parts = evenSplit(daily[kind] - lockedSum, into: free.count, notch: kind.targetNotch)
+            let left = daily[kind] - lockedSum
+            var parts = evenSplit(left, into: free.count, notch: kind.targetNotch)
+            // A locked meal can hold a fraction of a gram, or calories off the
+            // 5s: whole notches then miss by a sliver. The first unlocked meal
+            // takes it, so the column still adds up exactly.
+            let sliver = left - parts.reduce(0, +)
+            if left > 0, parts[0] + sliver >= 0 { parts[0] += sliver }
             for (i, index) in free.enumerated() { result[index].macros[kind] = parts[i] }
         }
         return result
     }
 
-    /// Changes meal `index` by one notch of `kind`. One unlocked other meal
-    /// moves the opposite way: on a raise, the one with the most of that
-    /// column; on a cut, the one with the least (ties: the earliest). With no
-    /// unlocked other meal the sum stops matching the daily targets.
-    static func adjust(_ meals: [MealTarget], index: Int, kind: MacroKind, direction: Int) -> [MealTarget] {
+    /// Changes meal `index` by one notch of `kind`, keeping the meal's
+    /// calories and macros together:
+    /// - Calories: protein, carbs and fat move with them, in the mix of the
+    ///   meal they come from. A raise takes a slice of the meal that gives it;
+    ///   a cut gives away a slice of this one, so cutting a meal to a third
+    ///   cuts each of its macros to a third.
+    /// - Protein, carbs or fat: the meal's calories move by that gram's
+    ///   calories (4, 4 or 9).
+    /// One unlocked other meal moves the opposite way by the same amounts: on
+    /// a raise, the one with the most of that column; on a cut, the one with
+    /// the least (ties: the earliest). With no unlocked other meal this one
+    /// changes alone (a calorie raise grows it in its own mix, or the day's
+    /// when it is empty) and the sum stops matching the daily targets.
+    ///
+    /// Targets are kept unrounded: a 5 cal slice carries a fraction of a gram,
+    /// and rounding every notch would leave the small macros stuck while the
+    /// large ones drift. `displayed` rounds them for the screens.
+    static func adjust(_ meals: [MealTarget], index: Int, kind: MacroKind, direction: Int,
+                       daily: Macros) -> [MealTarget] {
         guard meals.indices.contains(index), direction != 0 else { return meals }
         let notch = kind.targetNotch
         var result = meals
-        let current = result[index].macros[kind]
-        let updated = max(0, current + Double(direction.signum()) * notch)
-        guard updated != current else { return meals }
-        result[index].macros[kind] = updated
         let others = result.indices.filter { $0 != index && !result[$0].locked }
         if direction > 0 {
             let donor = others.filter { result[$0].macros[kind] >= notch }
@@ -94,20 +110,85 @@ enum MealTargetsCalculator {
                     let va = result[a].macros[kind], vb = result[b].macros[kind]
                     return va == vb ? a > b : va < vb
                 }
-            if let donor { result[donor].macros[kind] -= notch }
+            let moved: Macros
+            if let donor {
+                moved = slice(of: result[donor].macros, kind: kind, amount: notch)
+                result[donor].macros = (result[donor].macros - moved).atLeastZero
+            } else {
+                moved = growth(of: result[index].macros, kind: kind, amount: notch, daily: daily)
+            }
+            result[index].macros = result[index].macros + moved
         } else {
+            let amount = min(notch, result[index].macros[kind])
+            guard amount > 0 else { return meals }
+            let moved = slice(of: result[index].macros, kind: kind, amount: amount)
+            result[index].macros = (result[index].macros - moved).atLeastZero
             let taker = others.min { a, b in
                 let va = result[a].macros[kind], vb = result[b].macros[kind]
                 return va == vb ? a < b : va < vb
             }
-            if let taker { result[taker].macros[kind] += notch }
+            if let taker { result[taker].macros = result[taker].macros + moved }
         }
         return result
     }
 
-    /// Meals' sum minus the daily targets, per column. All zero when they match.
+    /// What leaves a meal when `amount` of `kind` is taken from it: for
+    /// calories, that share of everything in it; for a macro, those grams and
+    /// their calories (never more calories than the meal has).
+    static func slice(of meal: Macros, kind: MacroKind, amount: Double) -> Macros {
+        if kind == .calories {
+            guard meal.calories > 0 else { return .zero }
+            return meal * (min(amount, meal.calories) / meal.calories)
+        }
+        var part = Macros.zero
+        part[kind] = amount
+        part.calories = min(meal.calories, amount * kind.caloriesPerGram)
+        return part
+    }
+
+    /// What a meal gains when no unlocked meal can give it: a macro brings
+    /// its calories; calories grow the meal in its own mix, or the day's
+    /// when the meal is empty.
+    private static func growth(of meal: Macros, kind: MacroKind, amount: Double, daily: Macros) -> Macros {
+        if kind != .calories {
+            var part = Macros.zero
+            part[kind] = amount
+            part.calories = amount * kind.caloriesPerGram
+            return part
+        }
+        let mix = meal.calories > 0 ? meal : daily
+        guard mix.calories > 0 else { return Macros(calories: amount, protein: 0, carbs: 0, fat: 0) }
+        return mix * (amount / mix.calories)
+    }
+
+    /// Meal targets as the screens show them: whole numbers that add up.
+    /// Each column is rounded by largest remainder (ties: the earliest meal),
+    /// so the shown meals always sum to the shown total, and a shown value is
+    /// never more than 1 from the stored one.
+    static func displayed(_ meals: [MealTarget]) -> [Macros] {
+        var shown = Array(repeating: Macros.zero, count: meals.count)
+        for kind in MacroKind.allCases {
+            // Six decimals first, so 37.9999999 counts as 38.
+            let values = meals.map { (max(0, $0.macros[kind]) * 1_000_000).rounded() / 1_000_000 }
+            let floors = values.map { $0.rounded(.down) }
+            var extra = Int(values.reduce(0, +).rounded() - floors.reduce(0, +))
+            let byFraction = values.indices.sorted { a, b in
+                let fa = values[a] - floors[a], fb = values[b] - floors[b]
+                return fa == fb ? a < b : fa > fb
+            }
+            for i in values.indices { shown[i][kind] = floors[i] }
+            for i in byFraction where extra > 0 && values[i] > floors[i] {
+                shown[i][kind] += 1
+                extra -= 1
+            }
+        }
+        return shown
+    }
+
+    /// Meals' sum minus the daily targets, per column, in whole numbers as
+    /// the screens show them. All zero when they match.
     static func mismatch(daily: Macros, meals: [MealTarget]) -> Macros {
-        Macros.sum(meals.map(\.macros)) - daily
+        (Macros.sum(meals.map(\.macros)) - daily).rounded
     }
 
     /// Drops meals past `count` or appends unlocked ones, then re-splits.
@@ -128,5 +209,12 @@ enum MealTargetsCalculator {
         let gap = total.rounded() - target.rounded()
         let tolerance = max(onTargetShare * target, kind.minimumTolerance)
         return Status(gap: Int(gap), onTarget: abs(gap) <= tolerance)
+    }
+}
+
+private extension Macros {
+    /// Floating-point dust below zero (after taking a meal's whole share) is zero.
+    var atLeastZero: Macros {
+        Macros(calories: max(0, calories), protein: max(0, protein), carbs: max(0, carbs), fat: max(0, fat))
     }
 }

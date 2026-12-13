@@ -89,6 +89,7 @@ final class MealPlanViewModelTests {
         vm.adjustMealTarget(slot: 3, kind: .protein, direction: 1)
         #expect(!vm.mealTargetsAddUp)
         #expect(vm.targetsMismatch.protein == 1)
+        #expect(vm.targetsMismatch.calories == 4)
     }
 
     @Test func loweringTheMealCountReportsPlannedMealsAndDropsThem() {
@@ -196,6 +197,32 @@ final class MealPlanViewModelTests {
         #expect(vm.targets?.meals[3].macros.calories == 750, "locked meal untouched")
         #expect(vm.mealTargetsAddUp)
         #expect(vm.targets?.meals[1...2].map(\.macros.calories) == [675, 675])
+        // The 150 cal came with their protein, carbs and fat: 900/750 of the meal.
+        #expect(vm.mealTarget(at: 0) == Macros(calories: 900, protein: 54, carbs: 115, fat: 25))
+        let shown = vm.shownMealTargets
+        for kind in MacroKind.allCases {
+            #expect(shown.map { $0[kind] }.reduce(0, +) == vm.daily!.macros[kind], "shown meals add up")
+        }
+    }
+
+    @Test func cuttingAMealTo100CalCutsItsMacrosToMatch() {
+        let vm = started()
+        let before = vm.targets!.meals[0].macros
+        vm.setMealTarget(slot: 0, kind: .calories, to: 100)
+        let after = vm.targets!.meals[0].macros
+        #expect(after.calories == 100)
+        for kind in [MacroKind.protein, .carbs, .fat] {
+            #expect(abs(after[kind] - before[kind] * 100 / before.calories) < 1e-9)
+        }
+        #expect(vm.mealTargetsAddUp)
+        // Every meal's protein, carbs and fat still come to about its calories.
+        for meal in vm.targets!.meals {
+            let m = meal.macros
+            #expect(abs((m.protein * 4 + m.carbs * 4 + m.fat * 9) / m.calories - 1) < 0.02)
+        }
+        // The wheel's − / + land on the shown value, a notch at a time.
+        vm.setMealTarget(slot: 0, kind: .calories, to: 105)
+        #expect(vm.mealTarget(at: 0)?.calories == 105)
     }
 
     @Test func resetUnlocksEverythingAndSplitsEvenly() {
