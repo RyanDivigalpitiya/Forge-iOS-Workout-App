@@ -99,8 +99,8 @@ struct FoodDatabaseTests {
         #expect(chicken.weights?.pieceName == "breast")
         #expect(chicken.source == FoodSource(database: .canadianNutrientFile, code: "842"))
         #expect(chicken.units == ServingUnit.allCases)
-        #expect(chicken.startingAmount == ServingSize(amount: 1, unit: .piece))
-        let oneBreast = MealFood(food: chicken, amount: chicken.startingAmount)
+        #expect(chicken.startingAmount == ServingSize(amount: 100, unit: .g), "grams first, not pieces")
+        let oneBreast = MealFood(food: chicken, amount: ServingSize(amount: 1, unit: .piece))
         #expect(abs(oneBreast.macros.calories - 165 * 1.72) < 0.0001)
 
         let egg = try #require(entry(125))

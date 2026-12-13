@@ -12,16 +12,17 @@ enum MealStyle {
     static let titleGrey = Color(red: 174/255, green: 174/255, blue: 178/255)
     static let labelChip = Color(red: 242/255, green: 242/255, blue: 247/255)
     static let onTargetGreen = Color(red: 107/255, green: 227/255, blue: 143/255)
+    /// Over or under, whatever the theme (Ryan, 2026-12-13): the red theme's
+    /// red/pink `#FF436B`, so status reads the same in every theme.
+    static let offTargetRed = ColorTheme.red.color
     static let cardRadius: CGFloat = 18
 }
 
 extension GlobalSettings {
-    /// On target is green, unless the theme itself is green: then white, so
-    /// on and off target never share a colour.
-    var mealOnTargetColor: Color { colorTheme == .green ? .white : MealStyle.onTargetGreen }
-
-    /// On target → green (or white); off target → the theme colour.
-    func mealStatusColor(_ onTarget: Bool) -> Color { onTarget ? mealOnTargetColor : fgColor }
+    /// Meets the goal (on target, or past it the way the weight goal wants;
+    /// see `MealTargetsCalculator.Status.meetsGoal`) → green; otherwise
+    /// red/pink, never the theme colour (Ryan, 2026-12-13).
+    func mealStatusColor(_ meetsGoal: Bool) -> Color { meetsGoal ? MealStyle.onTargetGreen : MealStyle.offTargetRed }
 }
 
 extension View {
@@ -121,6 +122,157 @@ struct ChevronIcon: View {
     }
 }
 
+/// Ryan's history glyph (a clock with a turning arrow): the saved list in
+/// Add Food, and Re-Use a Meal. Tinted by the caller's foreground style.
+struct HistoryIcon: View {
+    /// Width; the glyph is 31 × 30.
+    var size: CGFloat = 18
+
+    var body: some View {
+        Image("IconHistory")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size * 30 / 31)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A label between two hairlines ("—— Meal Total ——"), with room either
+/// side of each line so the label doesn't crowd them.
+struct LabeledDivider<Label: View>: View {
+    /// Room between each line and the label.
+    var gap: CGFloat = 16
+    /// Room between each line and the edge it runs to.
+    var inset: CGFloat = 0
+    var lineColor: Color = MealStyle.faint
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        HStack(spacing: gap) {
+            Rectangle().fill(lineColor).frame(height: 1)
+            label().fixedSize()
+            Rectangle().fill(lineColor).frame(height: 1)
+        }
+        .padding(.horizontal, inset)
+    }
+}
+
+/// A short message that slides in over the bottom of a screen and leaves
+/// by itself ("Saved “Breakfast”").
+struct MealToast: Equatable {
+    var text: String
+    var symbol: String
+    /// True for a refusal ("Name this meal first"): theme-coloured icon.
+    var isProblem = false
+    /// Each toast is new, so the same message twice restarts the clock.
+    var id = UUID()
+}
+
+struct MealToastView: View {
+    let toast: MealToast
+
+    @EnvironmentObject var settings: GlobalSettings
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: toast.symbol)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(toast.isProblem ? settings.fgColor : MealStyle.onTargetGreen)
+            Text(toast.text)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .background(MealStyle.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(MealStyle.track, lineWidth: 1))
+        .shadow(color: .black.opacity(0.5), radius: 16, y: 6)
+        .padding(16)
+        .frame(maxWidth: 480)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension View {
+    /// Shows `toast` over the bottom edge for a few seconds, then clears it.
+    /// Setting a new one while one shows replaces it and restarts the clock.
+    func mealToast(_ toast: Binding<MealToast?>) -> some View {
+        overlay(alignment: .bottom) {
+            if let current = toast.wrappedValue {
+                MealToastView(toast: current)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .task(id: current) {
+                        AccessibilityNotification.Announcement(current.text).post()
+                        try? await Task.sleep(for: .seconds(current.isProblem ? 3 : 2.5))
+                        guard !Task.isCancelled else { return }
+                        withAnimation(.easeInOut(duration: 0.25)) { toast.wrappedValue = nil }
+                    }
+            }
+        }
+        .animation(.spring(duration: 0.35), value: toast.wrappedValue)
+    }
+}
+
+/// How a meal fits its targets, in one line: "On target" (every column
+/// within tolerance), "On track" (every column meets the goal, some past
+/// target the way the goal wants) or "2 off target".
+struct MealFitLabel: View {
+    let statuses: [MealTargetsCalculator.Status]
+
+    @EnvironmentObject var settings: GlobalSettings
+
+    private var missing: Int { statuses.filter { !$0.meetsGoal }.count }
+
+    var text: String {
+        if missing > 0 { return "\(missing) off target" }
+        return statuses.allSatisfy(\.onTarget) ? "On target" : "On track"
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if missing == 0 { CheckIcon(width: 14) }
+            Text(text)
+        }
+        .font(.system(size: 13, weight: .bold))
+        .foregroundStyle(settings.mealStatusColor(missing == 0))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+    }
+}
+
+/// A meal's four totals as filled chips ("CAL 753"), each in its status colour.
+struct MacroTotalChips: View {
+    let totals: Macros
+    let statuses: [MealTargetsCalculator.Status]
+
+    @EnvironmentObject var settings: GlobalSettings
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(MacroKind.allCases) { kind in
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(kind.chipLabel).font(.system(size: 10, weight: .heavy))
+                    Text("\(Int(totals[kind].rounded()))").font(.system(size: 14, weight: .heavy))
+                }
+                // Both shrink rather than wrap or cut off in a narrow card (Re-Use
+                // a Meal's two columns on the open Duo).
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .foregroundStyle(.black)
+                .padding(6)
+                .frame(maxWidth: .infinity)
+                .background(settings.mealStatusColor(statuses.indices.contains(kind.rawValue) ? statuses[kind.rawValue].meetsGoal : true),
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(kind == .calories ? "\(Int(totals[kind].rounded())) calories"
+                                                      : "\(Int(totals[kind].rounded())) grams of \(kind.title.lowercased())")
+            }
+        }
+    }
+}
+
 /// A gap from target: a check when it's exactly met, else "+2g" / "−14".
 /// With `saysDirection` the number gets a second line, "over" or "under",
 /// and the label keeps that two-line height even for the check, so a row
@@ -167,8 +319,8 @@ struct MacroGapLabel: View {
 }
 
 /// A white + over − stepper, for beside a wheel (a food's serving in the
-/// meal editor): white, not the theme colour, because on that screen the
-/// theme colour means "off target". Holding a half repeats it.
+/// meal editor): white, not a colour, because on that screen colours say
+/// on or off target. Holding a half repeats it.
 struct VerticalStepper: View {
     let label: String
     var canIncrease = true

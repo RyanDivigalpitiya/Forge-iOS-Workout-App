@@ -1,8 +1,11 @@
 import SwiftUI
 
 /// Steps 1–3 (body and meal count, weight goal, protein goal), the daily
-/// targets they give, and each meal's share. Saves as you go; leaving while
-/// the meals don't add up to the daily targets asks first.
+/// targets they give, and each meal's share. Edits a draft (Ryan,
+/// 2026-12-13): Save keeps it (asking first while the meals don't add up to
+/// the daily targets), Cancel puts everything back (asking first when
+/// something changed). Nothing is saved before Save; leaving any other way
+/// discards. The wheels are the short kind, three rows.
 struct SetMealTargetsView: View {
 
     @EnvironmentObject var mealPlan: MealPlanViewModel
@@ -12,7 +15,8 @@ struct SetMealTargetsView: View {
     @Environment(\.forgeBarsAreVertical) private var barsAreVertical
 
     @State private var width: CGFloat = 0
-    @State private var showLeaveAlert = false
+    @State private var showMismatchAlert = false
+    @State private var showDiscardAlert = false
     @State private var pendingMealCount: Int?
 
     /// Open Duo, wide: steps on the left, targets on the right.
@@ -37,26 +41,47 @@ struct SetMealTargetsView: View {
         .background(Color.black.ignoresSafeArea())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onAppear {
+            // Before starting first targets, so Cancel on a first visit
+            // leaves none behind.
+            mealPlan.beginTargetsEdit()
             mealPlan.startTargetsIfNeeded(weightLbs: bodyWeight.entries.first?.weightLbs,
                                           heightCm: settings.heightCm)
         }
+        // Gone without Save (no back button or swipe here, so only if
+        // something above closed it): nothing changes.
+        .onDisappear { mealPlan.cancelTargetsEdit() }
+        // Hiding the back button also turns off the swipe back, which would
+        // have left without Save or Cancel.
         .navigationBarBackButtonHidden(true)
         .toolbar {
             if barsAreVertical {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(action: attemptLeave) {
-                        Label("Back", systemImage: "chevron.left")
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(action: attemptCancel) {
+                        Label("Cancel", systemImage: "xmark")
                     }
+                    .tint(settings.fgColor)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(action: attemptSave) {
+                        Label("Save", systemImage: "checkmark")
+                    }
+                    .buttonStyle(.borderedProminent)
                     .tint(settings.fgColor)
                 }
             }
         }
         .toolbarVisibility(barsAreVertical ? .automatic : .hidden, for: .navigationBar)
-        .alert("Daily targets not met", isPresented: $showLeaveAlert) {
-            Button("Leave Anyway", role: .destructive) { dismiss() }
+        .alert("Daily targets not met", isPresented: $showMismatchAlert) {
+            Button("Save Anyway", role: .destructive) { save() }
             Button("Keep Editing", role: .cancel) {}
         } message: {
             Text("Your meals add up to \(mealDifferenceText(mealPlan.targetsMismatch)) than your daily targets.")
+        }
+        .alert("Discard changes?", isPresented: $showDiscardAlert) {
+            Button("Discard Changes", role: .destructive) { discard() }
+            Button("Keep Editing", role: .cancel) {}
+        } message: {
+            Text("Your meal targets go back to how they were when you opened this screen.")
         }
         .alert(removalTitle, isPresented: Binding(get: { pendingMealCount != nil },
                                                   set: { if !$0 { pendingMealCount = nil } })) {
@@ -116,28 +141,41 @@ struct SetMealTargetsView: View {
     private func header(proxy: ScrollViewProxy) -> some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
+                // Cancel and Save here; in the side column when bars are vertical.
                 Group {
                     if !barsAreVertical {
-                        Button(action: attemptLeave) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(MealStyle.titleGrey)
-                                .frame(width: 40, height: 40)
-                                .background(MealStyle.raised, in: Circle())
+                        Button(action: attemptCancel) {
+                            Text("Cancel")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(settings.fgColor)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Back to Meal Plans")
-                    } else {
-                        Color.clear
+                        .accessibilityHint("Puts your meal targets back as they were")
                     }
                 }
-                .frame(width: 40, height: 40)
+                .frame(width: 72, alignment: .leading)
                 Text("Set Meal Targets")
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(MealStyle.titleGrey)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity)
                     .accessibilityAddTraits(.isHeader)
-                Color.clear.frame(width: 40, height: 40)
+                Group {
+                    if !barsAreVertical {
+                        Button(action: attemptSave) {
+                            Text("Save")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(.black)
+                                .padding(10)
+                                .background(settings.fgColor, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .frame(width: 72, alignment: .trailing)
             }
             Text("Complete these steps:")
                 .font(.system(size: 12, weight: .semibold))
@@ -197,15 +235,18 @@ struct SetMealTargetsView: View {
                 labelledWheel("Meals") {
                     WheelStepperColumn(label: "Meals per day", selection: mealCountBinding(t),
                                        options: Array(MealTargetsSettings.mealCountRange.reversed()),
-                                       display: { "\($0)" }, width: stepOneColumnWidth)
+                                       display: { "\($0)" }, width: stepOneColumnWidth,
+                                       wheelHeight: Self.wheelHeight)
                 }
                 labelledWheel("Weight") {
                     WheelStepperColumn(label: "Weight", selection: weightBinding(t), options: weightOptions,
-                                       display: { "\($0) \(unit.pluralLabel)" }, width: stepOneColumnWidth)
+                                       display: { "\($0) \(unit.pluralLabel)" }, width: stepOneColumnWidth,
+                                       wheelHeight: Self.wheelHeight)
                 }
                 labelledWheel("Height") {
                     WheelStepperColumn(label: "Height", selection: heightBinding(t), options: heightOptions,
-                                       display: heightText, width: stepOneColumnWidth)
+                                       display: heightText, width: stepOneColumnWidth,
+                                       wheelHeight: Self.wheelHeight)
                 }
             }
         }
@@ -310,7 +351,7 @@ struct SetMealTargetsView: View {
                             if !mismatch.isZero {
                                 Text(kind.formatSigned(mismatch[kind]))
                                     .font(.system(size: 20, weight: .bold))
-                                    .foregroundStyle(mismatch[kind] == 0 ? settings.mealOnTargetColor : settings.fgColor)
+                                    .foregroundStyle(mismatch[kind] == 0 ? MealStyle.onTargetGreen : MealStyle.offTargetRed)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.7)
                             }
@@ -322,14 +363,14 @@ struct SetMealTargetsView: View {
                 if !mismatch.isZero {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(settings.fgColor)
+                            .foregroundStyle(MealStyle.offTargetRed)
                         Text("Your meals add up to \(mealDifferenceText(mismatch)) than your daily targets. Change an unlocked meal, or unlock one.")
                             .font(.system(size: 14))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .padding(12)
-                    .background(settings.fgColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(MealStyle.offTargetRed.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
             }
 
@@ -396,7 +437,8 @@ struct SetMealTargetsView: View {
                                                               set: { mealPlan.setMealTarget(slot: slot, kind: kind, to: Double($0)) }),
                                            options: mealTargetOptions(kind, current: shown[kind]),
                                            display: { "\($0)" + kind.unitSuffix },
-                                           width: mealColumnWidth)
+                                           width: mealColumnWidth,
+                                           wheelHeight: Self.wheelHeight)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -406,6 +448,9 @@ struct SetMealTargetsView: View {
     }
 
     // MARK: - wheels
+
+    /// Three rows (the value and one either side), not the editor's five.
+    private static var wheelHeight: CGFloat { WheelStepperColumn<Int>.compactWheelHeight }
 
     /// Step 1's three wheels: the exercise editor's 100pt, narrower if the card is.
     private var stepOneColumnWidth: CGFloat {
@@ -554,14 +599,33 @@ struct SetMealTargetsView: View {
         return r == r.rounded() ? String(Int(r)) : String(r)
     }
 
-    // MARK: - leaving, removing meals
+    // MARK: - Save, Cancel, removing meals
 
-    private func attemptLeave() {
+    private func attemptSave() {
         if mealPlan.mealTargetsAddUp {
-            dismiss()
+            save()
         } else {
-            showLeaveAlert = true
+            showMismatchAlert = true
         }
+    }
+
+    private func save() {
+        mealPlan.saveTargetsEdit()
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        dismiss()
+    }
+
+    private func attemptCancel() {
+        if mealPlan.targetsEditHasChanges {
+            showDiscardAlert = true
+        } else {
+            discard()
+        }
+    }
+
+    private func discard() {
+        mealPlan.cancelTargetsEdit()
+        dismiss()
     }
 
     private var removalTitle: String {
@@ -576,6 +640,6 @@ struct SetMealTargetsView: View {
             let name = mealPlan.meal(at: slot)?.name ?? ""
             return name.isEmpty ? "Meal \(slot + 1)" : "Meal \(slot + 1), \(name)"
         }
-        return names.joined(separator: "; ") + " will be removed from your plan."
+        return names.joined(separator: "; ") + " will be removed from your plan when you save. Cancel keeps them."
     }
 }

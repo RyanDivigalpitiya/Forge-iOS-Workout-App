@@ -24,8 +24,9 @@ enum QALaunchOptions {
             defaults.set(try JSONEncoder().encode(mockWorkoutPlans), forKey: "workoutPlans")
             defaults.set(try JSONEncoder().encode(mockCompletedWorkoutsLong), forKey: "completedWorkouts")
             if ProcessInfo.processInfo.arguments.contains("-ForgeQAMealsEmpty") {
-                // First-visit Meal Plans: no targets, no meals, no saved foods.
-                for key in [MealPlanViewModel.targetsKey, MealPlanViewModel.planKey, MealPlanViewModel.libraryKey] {
+                // First-visit Meal Plans: no targets, no meals, no saved foods or meals.
+                for key in [MealPlanViewModel.targetsKey, MealPlanViewModel.planKey, MealPlanViewModel.libraryKey,
+                            MealPlanViewModel.savedMealsKey] {
                     defaults.removeObject(forKey: key)
                 }
             } else {

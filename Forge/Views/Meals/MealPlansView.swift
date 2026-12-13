@@ -1,7 +1,9 @@
 import SwiftUI
 
 /// Meal Plans home: the day's targets and planned totals, then one card per
-/// meal slot. On the open Duo (wide) the selected meal shows beside the list.
+/// meal slot. An empty slot offers Re-Use a Meal (the saved meals) and
+/// Create New (the meal editor). On the open Duo (wide) the selected meal
+/// shows beside the list.
 struct MealPlansView: View {
 
     @EnvironmentObject var mealPlan: MealPlanViewModel
@@ -10,7 +12,17 @@ struct MealPlansView: View {
     @Environment(\.forgeBarsAreVertical) private var barsAreVertical
 
     @State private var targetsActive = false
-    @State private var editing: EditingSlot?
+    /// The meal editor, for a slot or for a saved meal (Preview). One cover
+    /// for both: two `.fullScreenCover`s on one view conflict.
+    @State private var editing: EditorRoute?
+    /// The slot Re-Use a Meal is open for.
+    @State private var reusing: EditingSlot?
+    /// Re-Use a Meal's Create New or Preview: the editor opens once that
+    /// sheet is gone (presenting it while the sheet is still leaving would
+    /// be dropped).
+    @State private var afterReuse: EditorRoute?
+    /// After a Preview closes, Re-Use a Meal comes back for this slot.
+    @State private var reuseAfterEditor: Int?
     @State private var selectedSlot = 0
     @State private var width: CGFloat = 0
     @State private var clearingSlot: Int?
@@ -18,6 +30,20 @@ struct MealPlansView: View {
     private struct EditingSlot: Identifiable {
         let slot: Int
         var id: Int { slot }
+    }
+
+    private enum EditorRoute: Identifiable {
+        /// A meal slot's own meal.
+        case slot(Int)
+        /// A saved meal (Re-Use a Meal → Preview), against `slot`'s targets.
+        case savedMeal(Meal, slot: Int)
+
+        var id: String {
+            switch self {
+            case .slot(let slot): return "slot-\(slot)"
+            case .savedMeal(let meal, _): return "saved-\(meal.id)"
+            }
+        }
     }
 
     /// Open Duo, wide: list beside the selected meal.
@@ -68,13 +94,28 @@ struct MealPlansView: View {
                     .tint(settings.fgColor)
                 }
                 if barsAreVertical && showsDetailBeside {
-                    ToolbarItem(placement: .bottomBar) {
-                        Button { editing = EditingSlot(slot: currentSlot) } label: {
-                            Label(mealPlan.meal(at: currentSlot) == nil ? "Plan Meal" : "Edit Meal",
-                                  systemImage: "pencil")
+                    if mealPlan.meal(at: currentSlot) == nil {
+                        ToolbarItem(placement: .bottomBar) {
+                            Button { reuse(currentSlot) } label: {
+                                Label("Re-Use a Meal", image: "IconHistory")
+                            }
+                            .tint(settings.fgColor)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(settings.fgColor)
+                        ToolbarItem(placement: .bottomBar) {
+                            Button { create(currentSlot) } label: {
+                                Label("Create New", systemImage: "plus")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(settings.fgColor)
+                        }
+                    } else {
+                        ToolbarItem(placement: .bottomBar) {
+                            Button { editing = .slot(currentSlot) } label: {
+                                Label("Edit Meal", systemImage: "pencil")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(settings.fgColor)
+                        }
                     }
                 }
             }
@@ -82,10 +123,42 @@ struct MealPlansView: View {
         .navigationDestination(isPresented: $targetsActive) {
             SetMealTargetsView()
         }
-        .fullScreenCover(item: $editing) { item in
-            MealEditorView(slot: item.slot, meal: mealPlan.meal(at: item.slot))
+        .fullScreenCover(item: $editing, onDismiss: {
+            if let slot = reuseAfterEditor {
+                reuseAfterEditor = nil
+                reusing = EditingSlot(slot: slot)
+            }
+        }) { route in
+            Group {
+                switch route {
+                case .slot(let slot):
+                    MealEditorView(slot: slot, meal: mealPlan.meal(at: slot))
+                case .savedMeal(let meal, let slot):
+                    MealEditorView(savedMeal: meal, against: slot)
+                }
+            }
+            .environmentObject(mealPlan)
+            .environmentObject(bodyWeight)
+            .environmentObject(settings)
+            .environment(\.colorScheme, .dark)
+        }
+        .sheet(item: $reusing, onDismiss: {
+            if let next = afterReuse {
+                afterReuse = nil
+                editing = next
+            }
+        }) { item in
+            SavedMealsSheet(slot: item.slot,
+                            onCreateNew: {
+                                afterReuse = .slot(item.slot)
+                                reusing = nil
+                            },
+                            onPreview: { meal in
+                                afterReuse = .savedMeal(meal, slot: item.slot)
+                                reuseAfterEditor = item.slot
+                                reusing = nil
+                            })
                 .environmentObject(mealPlan)
-                .environmentObject(bodyWeight)
                 .environmentObject(settings)
                 .environment(\.colorScheme, .dark)
         }
@@ -97,7 +170,7 @@ struct MealPlansView: View {
             }
             Button("Cancel", role: .cancel) { clearingSlot = nil }
         } message: {
-            Text("Its foods come out of the plan. Saved foods stay in History.")
+            Text("Its foods come out of the plan. Saved foods and saved meals stay.")
         }
     }
 
@@ -160,23 +233,21 @@ struct MealPlansView: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
-                HStack(spacing: 8) {
-                    Rectangle().fill(MealStyle.faint).frame(height: 1)
+                LabeledDivider(gap: 14, inset: 12) {
                     Text(anyPlanned ? "Planned so far" : "Nothing planned yet")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(MealStyle.secondary)
-                        .fixedSize()
-                    Rectangle().fill(MealStyle.faint).frame(height: 1)
                 }
                 if anyPlanned {
+                    let plannedStatus = mealPlan.statuses(total: planned, target: daily.macros)
                     HStack(alignment: .top, spacing: 6) {
                         ForEach(MacroKind.allCases) { kind in
-                            let s = MealTargetsCalculator.status(total: planned[kind], target: daily.macros[kind], kind: kind)
+                            let s = plannedStatus[kind.rawValue]
                             VStack(spacing: 2) {
                                 Text(kind.format(planned[kind]))
                                     .font(.system(size: 15, weight: .bold))
                                     .foregroundStyle(Color(white: 0.82))
-                                MacroGapLabel(kind: kind, gap: s.gap, color: settings.mealStatusColor(s.onTarget), size: 13)
+                                MacroGapLabel(kind: kind, gap: s.gap, color: settings.mealStatusColor(s.meetsGoal), size: 13)
                             }
                             .frame(maxWidth: .infinity)
                             .accessibilityElement(children: .combine)
@@ -208,48 +279,38 @@ struct MealPlansView: View {
         let selected = showsDetailBeside && currentSlot == slot
         if let meal = mealPlan.meal(at: slot) {
             let totals = meal.totals
-            let statuses = MacroKind.allCases.map { MealTargetsCalculator.status(total: totals[$0], target: target[$0], kind: $0) }
-            let off = statuses.filter { !$0.onTarget }.count
+            let statuses = mealPlan.statuses(total: totals, target: target)
+            let fit = MealFitLabel(statuses: statuses)
             Button { open(slot) } label: {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("MEAL \(slot + 1)")
-                            .font(.system(size: 12, weight: .bold))
-                            .kerning(0.6)
-                            .foregroundStyle(MealStyle.secondary)
-                        Spacer()
-                        HStack(spacing: 4) {
-                            if off == 0 { CheckIcon(width: 14) }
-                            Text(off == 0 ? "On target" : "\(off) off target")
-                        }
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(settings.mealStatusColor(off == 0))
-                    }
-                    HStack {
-                        Text(meal.name.isEmpty ? "Meal \(slot + 1)" : meal.name)
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(.white)
+                    // "Meal 1 · Oats & Whey" (the name in white), then how it
+                    // fits and the chevron (Ryan, 2026-12-13).
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        (Text("Meal \(slot + 1)").foregroundColor(MealStyle.secondary)
+                         + Text(meal.name.isEmpty ? "" : " \u{00B7} ").foregroundColor(MealStyle.secondary)
+                         + Text(meal.name).foregroundColor(.white))
+                            .font(.system(size: 18, weight: .bold))
                             .lineLimit(1)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(MealStyle.tertiary)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        HStack(spacing: 6) {
+                            fit
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(MealStyle.tertiary)
+                        }
+                        .fixedSize()
                     }
+                    // Each column's gap from its target, over its chip.
                     HStack(spacing: 6) {
                         ForEach(MacroKind.allCases) { kind in
-                            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                                Text(kind.chipLabel).font(.system(size: 10, weight: .heavy))
-                                Text("\(Int(totals[kind].rounded()))").font(.system(size: 14, weight: .heavy))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.7)
-                            }
-                            .foregroundStyle(.black)
-                            .padding(6)
-                            .frame(maxWidth: .infinity)
-                            .background(settings.mealStatusColor(statuses[kind.rawValue].onTarget),
-                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            let status = statuses[kind.rawValue]
+                            MacroGapLabel(kind: kind, gap: status.gap,
+                                          color: settings.mealStatusColor(status.meetsGoal), size: 13)
+                                .frame(maxWidth: .infinity)
                         }
                     }
+                    MacroTotalChips(totals: totals, statuses: statuses)
                 }
                 .padding(14)
                 .background(selected ? MealStyle.track : MealStyle.card,
@@ -257,55 +318,107 @@ struct MealPlansView: View {
                 .contentShape(RoundedRectangle(cornerRadius: MealStyle.cardRadius, style: .continuous))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Meal \(slot + 1), \(meal.name.isEmpty ? "untitled" : meal.name), \(off == 0 ? "on target" : "\(off) off target")")
+            .accessibilityLabel("Meal \(slot + 1), \(meal.name.isEmpty ? "untitled" : meal.name), \(fit.text)")
             .contextMenu {
                 Button(role: .destructive) { clearingSlot = slot } label: {
                     Label("Clear Meal", systemImage: "trash")
                 }
             }
         } else {
-            Button { open(slot) } label: {
-                VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
                     Text("MEAL \(slot + 1)")
                         .font(.system(size: 12, weight: .bold))
                         .kerning(0.6)
                         .foregroundStyle(MealStyle.secondary)
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Nothing planned yet")
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(MealStyle.titleGrey)
-                            Text("Target \(MacroKind.calories.format(target.calories)) cal · \(Int(target.protein))g P · \(Int(target.carbs))g C · \(Int(target.fat))g F")
-                                .font(.system(size: 13))
-                                .foregroundStyle(MealStyle.secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "plus.circle.fill")
-                            .font(.system(size: 28))
-                            .foregroundStyle(settings.fgColor)
+                    Text("Nothing planned yet")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(MealStyle.titleGrey)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.9)
+                    // The two stacked buttons make the card taller: the
+                    // target takes two short lines instead of one long one.
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Target \(MacroKind.calories.format(target.calories)) cal")
+                        Text("\(Int(target.protein))g P \u{00B7} \(Int(target.carbs))g C \u{00B7} \(Int(target.fat))g F")
                     }
+                    .font(.system(size: 13))
+                    .foregroundStyle(MealStyle.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(selected ? MealStyle.track : Color.clear,
-                            in: RoundedRectangle(cornerRadius: MealStyle.cardRadius, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: MealStyle.cardRadius, style: .continuous)
-                    .strokeBorder(MealStyle.faint, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
-                .contentShape(RoundedRectangle(cornerRadius: MealStyle.cardRadius, style: .continuous))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Meal \(slot + 1), nothing planned. Target \(MacroKind.calories.format(target.calories)) calories")
+                Spacer(minLength: 0)
+                emptySlotButtons(slot)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Meal \(slot + 1), nothing planned. Plan this meal")
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(selected ? MealStyle.track : Color.clear,
+                        in: RoundedRectangle(cornerRadius: MealStyle.cardRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: MealStyle.cardRadius, style: .continuous)
+                .strokeBorder(MealStyle.faint, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
+            .contentShape(RoundedRectangle(cornerRadius: MealStyle.cardRadius, style: .continuous))
+            // Beside the buttons, the card itself still opens the editor
+            // (on the open Duo it selects the slot). The buttons, being
+            // buttons, win their own taps.
+            .onTapGesture { open(slot) }
+            .accessibilityElement(children: .contain)
         }
+    }
+
+    /// Re-Use a Meal over Create New, the same size, at an empty slot's edge.
+    private func emptySlotButtons(_ slot: Int) -> some View {
+        VStack(spacing: 8) {
+            emptySlotButton("Re-Use a Meal", action: { reuse(slot) }) { HistoryIcon(size: 16) }
+                .accessibilityLabel("Re-use a saved meal for meal \(slot + 1)")
+            emptySlotButton("Create New", action: { create(slot) }) {
+                Image(systemName: "plus")
+                    .font(.system(size: 15, weight: .bold))
+                    .frame(width: 16)
+            }
+            .accessibilityLabel("Create a new meal for meal \(slot + 1)")
+        }
+        // As wide as the wider of the two; each fills that width.
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func emptySlotButton<Icon: View>(_ title: String, action: @escaping () -> Void,
+                                             @ViewBuilder icon: () -> Icon) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                icon()
+                Text(title)
+                    .lineLimit(1)
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(settings.fgColor)
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(MealStyle.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private func open(_ slot: Int) {
         if showsDetailBeside {
             selectedSlot = slot
         } else {
-            editing = EditingSlot(slot: slot)
+            editing = .slot(slot)
         }
+    }
+
+    /// Create New: the meal editor for an empty slot.
+    private func create(_ slot: Int) {
+        if showsDetailBeside { selectedSlot = slot }
+        editing = .slot(slot)
+    }
+
+    /// Re-Use a Meal: the saved meals, to add one to `slot`.
+    private func reuse(_ slot: Int) {
+        if showsDetailBeside { selectedSlot = slot }
+        reusing = EditingSlot(slot: slot)
     }
 
     // MARK: - detail (open Duo, wide)
@@ -327,10 +440,11 @@ struct MealPlansView: View {
                 }
                 if let meal = mealPlan.meal(at: slot) {
                     let totals = meal.totals
+                    let statuses = mealPlan.statuses(total: totals, target: target)
                     HStack(alignment: .top, spacing: 8) {
                         ForEach(MacroKind.allCases) { kind in
-                            let s = MealTargetsCalculator.status(total: totals[kind], target: target[kind], kind: kind)
-                            let color = settings.mealStatusColor(s.onTarget)
+                            let s = statuses[kind.rawValue]
+                            let color = settings.mealStatusColor(s.meetsGoal)
                             VStack(spacing: 6) {
                                 Text("of \(kind.format(target[kind]))")
                                     .font(.system(size: 13, weight: .semibold))
@@ -375,14 +489,37 @@ struct MealPlansView: View {
                         .foregroundStyle(MealStyle.secondary)
                 }
                 if !barsAreVertical {
-                    Button { editing = EditingSlot(slot: slot) } label: {
-                        Label(mealPlan.meal(at: slot) == nil ? "Plan Meal" : "Edit Meal", systemImage: "pencil")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(.black)
-                            .padding(13)
-                            .background(settings.fgColor, in: Capsule())
+                    if mealPlan.meal(at: slot) == nil {
+                        HStack(spacing: 12) {
+                            Button { reuse(slot) } label: {
+                                HStack(spacing: 8) {
+                                    HistoryIcon(size: 18)
+                                    Text("Re-Use a Meal")
+                                }
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(settings.fgColor)
+                                .padding(13)
+                                .background(MealStyle.track, in: Capsule())
+                            }
+                            Button { create(slot) } label: {
+                                Label("Create New", systemImage: "plus")
+                                    .font(.system(size: 17, weight: .bold))
+                                    .foregroundStyle(.black)
+                                    .padding(13)
+                                    .background(settings.fgColor, in: Capsule())
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Button { editing = .slot(slot) } label: {
+                            Label("Edit Meal", systemImage: "pencil")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(.black)
+                                .padding(13)
+                                .background(settings.fgColor, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
             .padding(24)

@@ -45,8 +45,8 @@ struct FoodCardView: View {
 
     private func column(_ kind: MacroKind) -> some View {
         let status = mealStatus.indices.contains(kind.rawValue) ? mealStatus[kind.rawValue]
-                                                                : MealTargetsCalculator.Status(gap: 0, onTarget: true)
-        let color = settings.mealStatusColor(status.onTarget)
+                                                                : MealTargetsCalculator.Status(gap: 0, onTarget: true, meetsGoal: true)
+        let color = settings.mealStatusColor(status.meetsGoal)
         return VStack(spacing: 6) {
             MacroStatusChip(text: kind.chipLabel, color: color, minWidth: 50, fontSize: 13)
             Text(kind.format(food.macros[kind]))

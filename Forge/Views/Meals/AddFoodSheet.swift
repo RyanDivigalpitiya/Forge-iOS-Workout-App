@@ -1,17 +1,18 @@
 import SwiftUI
 
-/// Add Food, one sheet that morphs between stages: History (search saved
-/// foods, and Health Canada's Canadian Nutrient File as you type), New Entry /
+/// Add Food, one sheet that morphs between stages: Database (search saved
+/// foods, listed under History, and Health Canada's Canadian Nutrient File
+/// as you type), New Entry /
 /// Edit Entry (name, serving size, macros in that serving), and Choose Amount
 /// (how much of a food goes in the meal; once it's in, the food card's
 /// serving wheel changes it). A Health Canada food is saved to the library
 /// when it goes into a meal.
-/// After a food is added the sheet returns to History, so several foods can
-/// go in without reopening it.
+/// Once a food is added the sheet closes (Ryan, 2026-12-13), back to the meal
+/// it went into. (In code the Database stage is still `.history`.)
 struct AddFoodSheet: View {
 
     enum Mode {
-        /// From Add Food: History first.
+        /// From Add Food: Database first.
         case add
         /// From a food card's pencil. `library` is nil when the saved food has
         /// been deleted: then only the meal's copy changes.
@@ -33,7 +34,6 @@ struct AddFoodSheet: View {
     @State private var stage: Stage
     @State private var detent: PresentationDetent
     @State private var query = ""
-    @State private var addedFoodIds: Swift.Set<UUID> = []
     @State private var entry: EntryDraft
     /// Edit Entry opened from History goes back there; from a food card it closes.
     @State private var editReturnsToHistory: Bool
@@ -44,8 +44,10 @@ struct AddFoodSheet: View {
     @State private var amount: ServingSize
     @State private var amountReturnsToHistory: Bool
     @State private var width: CGFloat = 0
+    /// One macro column's width in New / Edit Entry; its wheel is sized from it.
+    @State private var macroColumnWidth: CGFloat = 0
     /// The closed Duo's side column, which this sheet spans: its clock and
-    /// status draw over the sheet's top-right, so the header keeps clear of it.
+    /// status draw over the sheet's right edge, so the content keeps clear of it.
     @State private var sideColumnInset: CGFloat = 0
     @FocusState private var focusedField: Field?
 
@@ -120,6 +122,9 @@ struct AddFoodSheet: View {
     }
 
     private static let amountDetent: PresentationDetent = .height(600)
+    /// Search Food and Enter Food Name: big, with room above and below.
+    private static let bigFieldSize: CGFloat = 26
+    private static let bigFieldMargin: CGFloat = 12
 
     init(mode: Mode,
          onAdd: @escaping (MealFood) -> Void = { _ in },
@@ -159,15 +164,13 @@ struct AddFoodSheet: View {
     var body: some View {
         VStack(spacing: 12) {
             topBar
-                .padding(.trailing, sideColumnInset)
             if isAddMode && stage != .amount {
                 Picker("Add Food", selection: tabBinding) {
-                    Text("History").tag(Stage.history)
+                    Text("Database").tag(Stage.history)
                     Text(stage == .editEntry ? "Edit Entry" : "New Entry")
                         .tag(stage == .editEntry ? Stage.editEntry : Stage.newEntry)
                 }
                 .pickerStyle(.segmented)
-                .padding(.trailing, sideColumnInset)
             }
             switch stage {
             case .history: historyStage
@@ -175,12 +178,21 @@ struct AddFoodSheet: View {
             case .amount: amountStage
             }
         }
+        // Closed Duo: everything keeps clear of the side column, not only the
+        // header. Its clock and status (and Now Playing above them) reach a
+        // different depth with what's on screen, and Edit Entry's serving
+        // stepper ended up under them. Every stage is then centred under the
+        // title too. 0 everywhere else.
+        .padding(.trailing, sideColumnInset)
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(MealStyle.sheet.ignoresSafeArea())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.trailing } action: { sideColumnInset = $0 }
         .forgeSheetSpansSideColumn()
+        // Read outside forgeSheetSpansSideColumn(): inside it the content
+        // ignores the side column's inset, so it read as 0 and the tabs ran
+        // under the clock.
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.trailing } action: { sideColumnInset = $0 }
         .presentationDetents([Self.amountDetent, .large], selection: $detent)
         .presentationDragIndicator(.hidden)
         .onAppear { if isAddMode { database.loadIfNeeded() } }
@@ -210,7 +222,7 @@ struct AddFoodSheet: View {
                             .foregroundStyle(settings.fgColor)
                             .frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel("Back to History")
+                    .accessibilityLabel("Back to Database")
                 } else {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
@@ -272,7 +284,7 @@ struct AddFoodSheet: View {
         }()
         return VStack(spacing: 12) {
             TextField("", text: $query, prompt: Text("Search Food").foregroundColor(MealStyle.tertiary))
-                .font(.system(size: 22, weight: .bold))
+                .font(.system(size: Self.bigFieldSize, weight: .bold))
                 .foregroundStyle(settings.fgColor)
                 .multilineTextAlignment(.center)
                 .autocorrectionDisabled()
@@ -280,9 +292,11 @@ struct AddFoodSheet: View {
                 .submitLabel(.search)
                 .focused($focusedField, equals: .search)
                 .accessibilityLabel("Search foods")
+                // No fill or border: this is room around the text, not a box.
+                .padding(.vertical, Self.bigFieldMargin)
             if typed.isEmpty && mealPlan.library.isEmpty {
                 MealEmptyState(title: "Search for a food",
-                               message: "Type to search Health Canada's Canadian Nutrient File, or make your own in New Entry. Foods you add are saved here.",
+                               message: "Type to search Health Canada's Canadian Nutrient File, or make your own in New Entry. Foods you add are kept here under History.",
                                buttonTitle: "New Entry",
                                action: { startNewEntry(named: "") }) {
                     Image(systemName: "magnifyingglass")
@@ -304,13 +318,23 @@ struct AddFoodSheet: View {
                 ScrollView {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top),
                                              count: width >= 560 ? 2 : 1), spacing: 12) {
-                        if !saved.isEmpty {
+                        // History: the saved foods, recent first (all of them,
+                        // or the ones matching what's typed).
+                        if !mealPlan.library.isEmpty {
                             Section {
                                 ForEach(saved) { food in
                                     resultCard(food)
                                 }
                             } header: {
-                                if searchesDatabase { sectionHeader("Saved") }
+                                VStack(spacing: 8) {
+                                    sectionDivider("History") { HistoryIcon(size: 20) }
+                                    if saved.isEmpty {
+                                        Text("No saved food matches \u{201C}\(typed)\u{201D}.")
+                                            .font(.system(size: 14))
+                                            .foregroundStyle(MealStyle.secondary)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                }
                             }
                         }
                         if searchesDatabase {
@@ -320,9 +344,13 @@ struct AddFoodSheet: View {
                                 }
                             } header: {
                                 VStack(spacing: 8) {
-                                    sectionHeader("Health Canada")
+                                    sectionDivider("Health Canada") {
+                                        Image(systemName: "building.columns")
+                                            .font(.system(size: 16, weight: .semibold))
+                                    }
                                     databaseStatus(foundAny: !found.isEmpty)
                                 }
+                                .padding(.top, mealPlan.library.isEmpty ? 0 : 12)
                             } footer: {
                                 Text(FoodDatabase.attribution)
                                     .font(.system(size: 11))
@@ -345,14 +373,20 @@ struct AddFoodSheet: View {
         return nil
     }
 
-    private func sectionHeader(_ title: String) -> some View {
-        Text(title.uppercased())
-            .font(.system(size: 13, weight: .heavy))
-            .kerning(0.6)
-            .foregroundStyle(MealStyle.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 4)
-            .accessibilityAddTraits(.isHeader)
+    /// "——  ◷ History  ——": a section's title between two hairlines.
+    private func sectionDivider<Icon: View>(_ title: String, @ViewBuilder icon: () -> Icon) -> some View {
+        let glyph = icon()
+        return LabeledDivider(gap: 16) {
+            HStack(spacing: 8) {
+                glyph
+                Text(title)
+            }
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(settings.fgColor)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 
     /// Loading, a failure (said, never hidden), or no match; nothing when
@@ -408,11 +442,13 @@ struct AddFoodSheet: View {
         }
         .frame(maxWidth: .infinity)
         .mealCard(padding: 14, fill: MealStyle.raised)
+        // The whole card adds it, not only its Add button.
+        .contentShape(RoundedRectangle(cornerRadius: MealStyle.cardRadius, style: .continuous))
+        .onTapGesture { openAmount(entry) }
     }
 
     private func resultCard(_ food: Food) -> some View {
-        let added = addedFoodIds.contains(food.id)
-        return VStack(spacing: 10) {
+        VStack(spacing: 10) {
             VStack(spacing: 2) {
                 Text(food.name)
                     .font(.system(size: 18, weight: .bold))
@@ -433,18 +469,22 @@ struct AddFoodSheet: View {
                 }
                 .accessibilityLabel("Edit \(food.name)")
                 Button { openAmount(food, returnsToHistory: true) } label: {
-                    Label(added ? "Added" : "Add", systemImage: added ? "checkmark.circle.fill" : "plus.circle.fill")
+                    Label("Add", systemImage: "plus.circle.fill")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(added ? Color.black : settings.fgColor)
+                        .foregroundStyle(settings.fgColor)
                         .padding(9)
-                        .background(added ? settings.fgColor : MealStyle.track, in: Capsule())
+                        .background(MealStyle.track, in: Capsule())
                 }
-                .accessibilityLabel(added ? "Add \(food.name) again" : "Add \(food.name)")
+                .accessibilityLabel("Add \(food.name)")
             }
             .buttonStyle(.plain)
         }
         .frame(maxWidth: .infinity)
         .mealCard(padding: 14, fill: MealStyle.raised)
+        // The whole card adds it; Edit keeps its own button (a child button
+        // wins the tap over this gesture).
+        .contentShape(RoundedRectangle(cornerRadius: MealStyle.cardRadius, style: .continuous))
+        .onTapGesture { openAmount(food, returnsToHistory: true) }
         .contextMenu {
             Button(role: .destructive) {
                 mealPlan.deleteFood(id: food.id)
@@ -494,16 +534,22 @@ struct AddFoodSheet: View {
 
     private var entryStage: some View {
         let unit = entry.serving.unit
-        let wheelWidth = min(96, max(64, (width - 32 - 24) / 4))
+        // From the column's own width, never the sheet's. Wheels sized from
+        // the sheet's width (with fixed-width columns) pushed the whole stage
+        // wider than the sheet on the closed Duo, off its left edge (Ryan,
+        // 2026-12-13). With minWidth 0 each column is its share of the row
+        // and its wheel fits it.
+        let wheelWidth = macroColumnWidth > 0 ? min(96, macroColumnWidth) : 64
         return ScrollView {
             VStack(spacing: 12) {
                 TextField("", text: $entry.name, prompt: Text("Enter Food Name").foregroundColor(MealStyle.tertiary))
-                    .font(.system(size: 22, weight: .bold))
+                    .font(.system(size: Self.bigFieldSize, weight: .bold))
                     .foregroundStyle(stage == .editEntry ? settings.fgColor : .white)
                     .multilineTextAlignment(.center)
                     .submitLabel(.done)
                     .focused($focusedField, equals: .name)
                     .accessibilityLabel("Food name")
+                    .padding(.vertical, Self.bigFieldMargin)
                     .onChange(of: entry.name) { _, newValue in
                         if newValue.count > Validation.maxFoodNameLength {
                             entry.name = String(newValue.prefix(Validation.maxFoodNameLength))
@@ -566,7 +612,10 @@ struct AddFoodSheet: View {
                                                display: { "\($0)" + kind.unitSuffix },
                                                width: wheelWidth)
                         }
-                        .frame(maxWidth: .infinity)
+                        // minWidth 0: the column is its share of the row
+                        // whatever the wheel's width, so reading it can't loop.
+                        .frame(minWidth: 0, maxWidth: .infinity)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { macroColumnWidth = $0 }
                     }
                 }
 
@@ -787,12 +836,7 @@ struct AddFoodSheet: View {
         }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         onAdd(MealFood(food: food, amount: amount))
-        addedFoodIds.insert(food.id)
-        if amountReturnsToHistory {
-            query = ""
-            go(.history)
-        } else {
-            dismiss()
-        }
+        // The whole sheet closes, back to the meal the food went into.
+        dismiss()
     }
 }

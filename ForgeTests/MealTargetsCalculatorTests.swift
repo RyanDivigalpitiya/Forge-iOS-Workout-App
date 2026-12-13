@@ -254,12 +254,30 @@ struct MealTargetsCalculatorTests {
 
     @Test func onTargetToleranceUsesFivePercentOrTheMinimum() {
         // 5% of 750 = 37.5 cal; minimum 20 cal.
-        #expect(MealTargetsCalculator.status(total: 787, target: 750, kind: .calories).onTarget)
-        #expect(!MealTargetsCalculator.status(total: 790, target: 750, kind: .calories).onTarget)
+        #expect(MealTargetsCalculator.status(total: 787, target: 750, kind: .calories, goal: .maintain).onTarget)
+        #expect(!MealTargetsCalculator.status(total: 790, target: 750, kind: .calories, goal: .maintain).onTarget)
         // 5% of 21 g = 1.05 g; minimum 2 g wins.
-        #expect(MealTargetsCalculator.status(total: 19, target: 21, kind: .fat).onTarget)
-        #expect(!MealTargetsCalculator.status(total: 18, target: 21, kind: .fat).onTarget)
-        #expect(MealTargetsCalculator.status(total: 89.6, target: 96, kind: .carbs).gap == -6)
+        #expect(MealTargetsCalculator.status(total: 19, target: 21, kind: .fat, goal: .maintain).onTarget)
+        #expect(!MealTargetsCalculator.status(total: 18, target: 21, kind: .fat, goal: .maintain).onTarget)
+        #expect(MealTargetsCalculator.status(total: 89.6, target: 96, kind: .carbs, goal: .maintain).gap == -6)
+    }
+
+    /// Green follows the goal: gaining, over is good; losing, under is good;
+    /// maintaining, only on target. On target is good for every goal.
+    @Test func meetingTheGoalDependsOnWhichWayTheGoalPoints() {
+        func meets(_ total: Double, _ goal: WeightGoal) -> Bool {
+            MealTargetsCalculator.status(total: total, target: 700, kind: .calories, goal: goal).meetsGoal
+        }
+        // 5% of 700 = 35 cal either side.
+        for goal in WeightGoal.allCases { #expect(meets(700, goal) && meets(730, goal) && meets(670, goal)) }
+        #expect(meets(800, .gain))
+        #expect(!meets(600, .gain))
+        #expect(meets(600, .lose))
+        #expect(!meets(800, .lose))
+        #expect(!meets(800, .maintain) && !meets(600, .maintain))
+        // Over but not on target: the gap and onTarget still say so.
+        let over = MealTargetsCalculator.status(total: 800, target: 700, kind: .calories, goal: .gain)
+        #expect(over.gap == 100 && !over.onTarget && over.meetsGoal)
     }
 
     // MARK: - servings
@@ -353,8 +371,16 @@ struct MealTargetsCalculatorTests {
         #expect(abs(aCup.macros.protein - 12.268 * 2.36588 * 1.02705) < 0.0001)
         #expect(ServingSize(amount: 100, unit: .g).converted(to: .piece, weights: egg.weights)
                 == ServingSize(amount: 2, unit: .piece))
-        #expect(egg.startingAmount == ServingSize(amount: 1, unit: .piece))
+        #expect(egg.startingAmount == ServingSize(amount: 100, unit: .g), "grams first, not pieces")
         #expect(chicken.startingAmount == chicken.serving)
+        // A food saved in ounces starts in grams too, on a 5 g notch (6 oz = 170.1 g).
+        let ounces = Food(name: "Steak", serving: ServingSize(amount: 6, unit: .oz), perServing: .zero)
+        #expect(ounces.startingAmount == ServingSize(amount: 170, unit: .g))
+        // One that can't be weighed starts at its serving.
+        let scoop = Food(name: "Whey", serving: ServingSize(amount: 1, unit: .piece), perServing: .zero)
+        #expect(scoop.startingAmount == scoop.serving)
+        let cup = Food(name: "Rice", serving: ServingSize(amount: 1, unit: .cup), perServing: .zero)
+        #expect(cup.startingAmount == cup.serving)
     }
 
     @Test func refreshingAMealCopyKeepsAnAmountTheFoodStillConvertsTo() {

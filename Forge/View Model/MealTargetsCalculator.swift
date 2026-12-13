@@ -201,14 +201,32 @@ enum MealTargetsCalculator {
     struct Status: Equatable {
         /// Rounded total minus target.
         var gap: Int
+        /// Within the tolerance of the target.
         var onTarget: Bool
+        /// What the colours show (green): on target, or past it the way the
+        /// weight goal wants (Ryan, 2026-12-13): over when gaining, under
+        /// when losing. Maintaining, only on target counts.
+        var meetsGoal: Bool
     }
 
     /// On target within 5% of the target, and never stricter than ±20 cal / ±2 g.
-    static func status(total: Double, target: Double, kind: MacroKind) -> Status {
+    /// Every column follows the goal the same way, protein included.
+    static func status(total: Double, target: Double, kind: MacroKind, goal: WeightGoal) -> Status {
         let gap = total.rounded() - target.rounded()
         let tolerance = max(onTargetShare * target, kind.minimumTolerance)
-        return Status(gap: Int(gap), onTarget: abs(gap) <= tolerance)
+        let onTarget = abs(gap) <= tolerance
+        let meetsGoal: Bool
+        switch goal {
+        case .maintain: meetsGoal = onTarget
+        case .gain: meetsGoal = onTarget || gap > 0
+        case .lose: meetsGoal = onTarget || gap < 0
+        }
+        return Status(gap: Int(gap), onTarget: onTarget, meetsGoal: meetsGoal)
+    }
+
+    /// The four columns' statuses (index = `MacroKind.rawValue`).
+    static func statuses(total: Macros, target: Macros, goal: WeightGoal) -> [Status] {
+        MacroKind.allCases.map { status(total: total[$0], target: target[$0], kind: $0, goal: goal) }
     }
 }
 

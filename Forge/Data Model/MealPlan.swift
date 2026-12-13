@@ -236,10 +236,13 @@ struct Food: Identifiable, Codable, Equatable {
     /// Units it can be measured in, in display order.
     var units: [ServingUnit] { serving.unit.compatibleUnits(weights: weights) }
 
-    /// How much to offer first when it goes into a meal: one piece when it has
-    /// a weight per piece (an egg, a chicken breast), else its serving.
+    /// How much to offer first when it goes into a meal: its serving in grams
+    /// (Ryan, 2026-12-13: grams, not pieces, even for an egg; a Health Canada
+    /// food starts at 100 g), on the gram wheel's notch. A food that can't be
+    /// weighed (a cup or a piece with no gram weights) starts at its serving.
     var startingAmount: ServingSize {
-        weights?.perPiece != nil ? ServingSize(amount: 1, unit: .piece) : serving
+        guard serving.unit != .g, units.contains(.g) else { return serving }
+        return serving.converted(to: .g, weights: weights)
     }
 }
 
@@ -265,6 +268,21 @@ struct MealFood: Identifiable, Codable, Equatable {
         self.amount = amount
         self.weights = food.weights
         self.source = food.source
+    }
+
+    /// The same food and amount under a new id (copying between a meal slot
+    /// and a saved meal, so the two never share row identities).
+    func copied() -> MealFood {
+        MealFood(food: Food(id: foodId, name: name, serving: serving, perServing: perServing,
+                            weights: weights, source: source),
+                 amount: amount)
+    }
+
+    /// Same food and amount, whatever the row id.
+    func sameContent(as other: MealFood) -> Bool {
+        foodId == other.foodId && name == other.name && serving == other.serving
+            && perServing == other.perServing && amount == other.amount
+            && weights == other.weights && source == other.source
     }
 
     /// How many servings the amount is (0 when the units can't convert).
@@ -294,17 +312,33 @@ struct MealFood: Identifiable, Codable, Equatable {
     }
 }
 
-/// One meal slot's plan.
+/// One meal slot's plan, or a saved meal (Re-Use a Meal's list).
 struct Meal: Identifiable, Codable, Equatable {
     let id: UUID
     var name: String
     var foods: [MealFood]
+    /// For a meal in a slot: the saved meal it was added from or saved as, so
+    /// saving it again from the editor updates that one. Nil on saved meals
+    /// themselves, and on meals planned before saved meals existed.
+    var savedMealId: UUID?
 
-    init(id: UUID = UUID(), name: String = "", foods: [MealFood] = []) {
+    init(id: UUID = UUID(), name: String = "", foods: [MealFood] = [], savedMealId: UUID? = nil) {
         self.id = id
         self.name = name
         self.foods = foods
+        self.savedMealId = savedMealId
     }
 
     var totals: Macros { Macros.sum(foods.map(\.macros)) }
+
+    /// A copy under new ids (the meal's and every food row's).
+    func copied(savedMealId: UUID? = nil) -> Meal {
+        Meal(name: name, foods: foods.map { $0.copied() }, savedMealId: savedMealId)
+    }
+
+    /// Same name and the same foods in the same amounts and order, whatever the ids.
+    func sameContent(as other: Meal) -> Bool {
+        name == other.name && foods.count == other.foods.count
+            && zip(foods, other.foods).allSatisfy { $0.sameContent(as: $1) }
+    }
 }

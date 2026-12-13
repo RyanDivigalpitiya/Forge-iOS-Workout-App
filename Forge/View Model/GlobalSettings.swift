@@ -2,10 +2,14 @@ import Foundation
 import SwiftUI
 import Combine
 
+/// The accent colour. There is no green: Meal Plans uses green for "on
+/// target", and a green theme (its "off target" colour) clashed with it.
+/// Pink took its place (2026-12-13); a stored "green" no longer decodes, so
+/// it reads as the default, red.
 enum ColorTheme: String, CaseIterable, Codable {
     case red
     case blue
-    case green
+    case pink
     case orange
     case purple
     case yellow
@@ -14,7 +18,7 @@ enum ColorTheme: String, CaseIterable, Codable {
         switch self {
         case .red:    return Color(red: 255/255, green: 67/255, blue: 107/255)
         case .blue:   return Color(red: 74/255, green: 144/255, blue: 217/255)
-        case .green:  return Color(red: 52/255, green: 199/255, blue: 89/255)
+        case .pink:   return Color(red: 255/255, green: 92/255, blue: 205/255)
         case .orange: return Color(red: 255/255, green: 149/255, blue: 0/255)
         case .purple: return Color(red: 175/255, green: 82/255, blue: 222/255)
         case .yellow: return Color(red: 255/255, green: 214/255, blue: 10/255)

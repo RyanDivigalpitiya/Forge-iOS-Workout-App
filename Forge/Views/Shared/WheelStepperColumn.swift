@@ -14,6 +14,13 @@ struct WheelStepperColumn<Value: Hashable>: View {
     let display: (Value) -> String
     /// The exercise editor's columns are 100pt; narrower where four share a row.
     var width: CGFloat = 100
+    /// The wheel's height. The default shows five rows (the exercise
+    /// editor's); `compactWheelHeight` hides the top and bottom ones, leaving
+    /// the value and one row either side (Set Meal Targets, where sixteen
+    /// full wheels made a long page that was easy to turn by accident).
+    var wheelHeight: CGFloat = 150
+
+    static var compactWheelHeight: CGFloat { 96 }
 
     @EnvironmentObject var settings: GlobalSettings
     private let feedbackGenerator = UIImpactFeedbackGenerator(style: .light)
@@ -26,16 +33,17 @@ struct WheelStepperColumn<Value: Hashable>: View {
 
     var body: some View {
         VStack {
-            Picker(selection: $selection, label: Text(label)) {
-                ForEach(options, id: \.self) { value in
-                    Text(display(value))
-                        .foregroundColor(settings.fgColor)
-                        .tag(value)
-                }
+            if wheelHeight < wheelSelectorSize {
+                // Shorter than the wheel draws itself: clip, so the hidden rows
+                // neither show nor take touches outside the frame.
+                wheel
+                    .frame(height: wheelHeight)
+                    .clipped()
+                    .contentShape(Rectangle())
+            } else {
+                wheel
+                    .frame(maxHeight: wheelSelectorSize)
             }
-            .pickerStyle(WheelPickerStyle())
-            .frame(width: width)
-            .frame(maxHeight: wheelSelectorSize)
 
             HStack() {
                 // DECREMENT
@@ -64,6 +72,18 @@ struct WheelStepperColumn<Value: Hashable>: View {
             .background(settings.fgColor)
             .cornerRadius(settings.cornerRadiusSmall)
         }
+    }
+
+    private var wheel: some View {
+        Picker(selection: $selection, label: Text(label)) {
+            ForEach(options, id: \.self) { value in
+                Text(display(value))
+                    .foregroundColor(settings.fgColor)
+                    .tag(value)
+            }
+        }
+        .pickerStyle(WheelPickerStyle())
+        .frame(width: width)
     }
 
     private var index: Int? { options.firstIndex(of: selection) }

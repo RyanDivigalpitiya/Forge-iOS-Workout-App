@@ -1,12 +1,18 @@
 import SwiftUI
 
-/// One meal slot's editor (full-screen cover). Fixed header: the meal's
-/// name, its targets over their status chips, and the Meal Total card (the
-/// gap per macro, then the total). Below it the food cards scroll, each set
-/// by its serving. Cancel discards the draft; Save writes it.
+/// A meal's editor (full-screen cover): a meal slot's, or a saved meal's
+/// (Re-Use a Meal → Preview), shown against a slot's targets. Fixed header:
+/// the meal's name, its targets over their status chips, and the Meal Total
+/// card (the gap per macro, then the total). Below it the food cards
+/// scroll, each set by its serving. Cancel discards the draft; Save writes
+/// it. In a slot, Save for Re-Use also keeps a copy in the saved meals.
 struct MealEditorView: View {
 
+    /// The slot whose targets the meal is measured against (and, editing a
+    /// slot, where Save puts it).
     let slot: Int
+    /// True editing a saved meal (Preview): Save updates the saved meal.
+    let editsSavedMeal: Bool
 
     @EnvironmentObject var mealPlan: MealPlanViewModel
     @EnvironmentObject var bodyWeight: BodyWeightViewModel
@@ -20,6 +26,10 @@ struct MealEditorView: View {
     @State private var sheet: SheetRoute?
     @State private var targetsActive = false
     @State private var width: CGFloat = 0
+    @State private var toast: MealToast?
+    /// A saved meal that already holds something else, while the user picks
+    /// Replace or Save as New.
+    @State private var conflict: Meal?
     @FocusState private var nameFocused: Bool
 
     private enum SheetRoute: Identifiable {
@@ -34,9 +44,18 @@ struct MealEditorView: View {
         }
     }
 
+    /// Editing meal slot `slot` (nil meal: nothing planned there yet).
     init(slot: Int, meal: Meal?) {
         self.slot = slot
+        self.editsSavedMeal = false
         _draft = State(initialValue: meal ?? Meal())
+    }
+
+    /// Previewing (and editing) a saved meal against slot `slot`'s targets.
+    init(savedMeal: Meal, against slot: Int) {
+        self.slot = slot
+        self.editsSavedMeal = true
+        _draft = State(initialValue: savedMeal)
     }
 
     /// System toolbars (side column, or horizontal on the open Duo) instead
@@ -52,10 +71,16 @@ struct MealEditorView: View {
     /// count below this slot: then saving has nowhere to go, so it's refused
     /// out loud instead of dropped.
     private var slotExists: Bool { slot < (mealPlan.targets?.mealCount ?? 0) }
+    /// Save is refused only for a slot that is gone; a saved meal saves anywhere.
+    private var canSave: Bool { editsSavedMeal || slotExists }
     private var status: [MealTargetsCalculator.Status] {
-        let totals = draft.totals
-        return MacroKind.allCases.map { MealTargetsCalculator.status(total: totals[$0], target: target[$0], kind: $0) }
+        mealPlan.statuses(total: draft.totals, target: target)
     }
+    /// The header's chevrons ("these cards add up into that"), when the food
+    /// cards are below the header rather than beside it.
+    private var showsChevrons: Bool { !isSplit }
+    /// The header's and the food list's padding.
+    private var edge: CGFloat { isTwoColumn ? 24 : 16 }
 
     var body: some View {
         NavigationStack {
@@ -73,6 +98,16 @@ struct MealEditorView: View {
                 .environmentObject(settings)
                 .environment(\.colorScheme, .dark)
         }
+        .confirmationDialog(conflict.map { "\u{201C}\($0.name)\u{201D} is already saved" } ?? "",
+                            isPresented: Binding(get: { conflict != nil }, set: { if !$0 { conflict = nil } }),
+                            titleVisibility: .visible,
+                            presenting: conflict) { existing in
+            Button("Replace \u{201C}\(existing.name)\u{201D}") { replaceSavedMeal(existing) }
+            Button("Save as New Meal") { saveAsNewSavedMeal() }
+            Button("Cancel", role: .cancel) { conflict = nil }
+        } message: { _ in
+            Text("The saved one has different foods or amounts. Replace it with this meal, or keep both?")
+        }
     }
 
     // MARK: - layout
@@ -86,13 +121,18 @@ struct MealEditorView: View {
                     Rectangle().fill(MealStyle.card).frame(width: 1)
                     foods
                         .frame(maxWidth: .infinity)
+                        .mealToast($toast)
                 }
             } else {
                 VStack(spacing: 0) {
                     // Its natural height: offered less, the header's labels
                     // shrink (minimumScaleFactor) before the food list gives way.
                     header.fixedSize(horizontal: false, vertical: true)
+                    // The toast rides over the bottom of the list, just above
+                    // the footer or bottom bar its button lives in.
                     foods
+                        .frame(maxHeight: .infinity)
+                        .mealToast($toast)
                     if !usesSystemBars { footer }
                 }
             }
@@ -104,7 +144,7 @@ struct MealEditorView: View {
 
     private var header: some View {
         VStack(spacing: 6) {
-            if !slotExists {
+            if !slotExists && !editsSavedMeal {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(settings.fgColor)
@@ -134,21 +174,29 @@ struct MealEditorView: View {
                 // The slot number lives here, not in a caption of its own:
                 // the header stays put, so every line it spends is a line
                 // less for the food cards.
-                Text("Meal \(slot + 1) Targets")
+                Text(editsSavedMeal ? "Saved Meal \u{00B7} Meal \(slot + 1) Targets" : "Meal \(slot + 1) Targets")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(MealStyle.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity)
-                Button {
-                    nameFocused = false
-                    targetsActive = true
-                } label: {
-                    Image(systemName: "pencil.circle.fill")
-                        .font(.system(size: 24))
-                        .foregroundStyle(MealStyle.tertiary)
-                        .frame(width: 32, height: 32)
+                if editsSavedMeal {
+                    // Previewing a saved meal is about the meal; changing the
+                    // day's targets from here would be a detour.
+                    Color.clear.frame(width: 32, height: 32)
+                } else {
+                    Button {
+                        nameFocused = false
+                        targetsActive = true
+                    } label: {
+                        Image(systemName: "pencil.circle.fill")
+                            .font(.system(size: 24))
+                            .foregroundStyle(MealStyle.tertiary)
+                            .frame(width: 32, height: 32)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Edit meal targets")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Edit meal targets")
             }
             // Each target over its status chip. Inset like the cards' contents
             // (no fill, so the inset is only alignment), so these columns, the
@@ -162,13 +210,13 @@ struct MealEditorView: View {
                             .foregroundStyle(MealStyle.secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                        MacroStatusChip(text: kind.chipLabel, color: settings.mealStatusColor(s.onTarget),
+                        MacroStatusChip(text: kind.chipLabel, color: settings.mealStatusColor(s.meetsGoal),
                                         minWidth: 50, fontSize: 13)
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(kind.title) target \(kind.format(target[kind]))")
-                    .accessibilityValue(s.onTarget ? "on target" : "off target")
+                    .accessibilityValue(s.onTarget ? "on target" : (s.meetsGoal ? "past target, fine for your goal" : "off target"))
                 }
             }
             .padding(.horizontal, 14)
@@ -177,7 +225,7 @@ struct MealEditorView: View {
                     ForEach(MacroKind.allCases) { kind in
                         let s = status[kind.rawValue]
                         VStack(spacing: 6) {
-                            MacroGapLabel(kind: kind, gap: s.gap, color: settings.mealStatusColor(s.onTarget),
+                            MacroGapLabel(kind: kind, gap: s.gap, color: settings.mealStatusColor(s.meetsGoal),
                                           size: 14, saysDirection: true)
                             Text(kind.format(draft.totals[kind]))
                                 .font(.system(size: 16, weight: .bold))
@@ -189,18 +237,15 @@ struct MealEditorView: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
-                HStack(spacing: 8) {
-                    Rectangle().fill(MealStyle.faint).frame(height: 1)
+                LabeledDivider(gap: 14, inset: 12) {
                     Text("Meal Total")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
-                        .fixedSize()
-                    Rectangle().fill(MealStyle.faint).frame(height: 1)
                 }
             }
             .mealCard(padding: 14)
             .padding(.top, 4)
-            if !isSplit {
+            if showsChevrons {
                 HStack(spacing: 8) {
                     ForEach(MacroKind.allCases) { _ in
                         ChevronIcon(width: 18)
@@ -208,10 +253,16 @@ struct MealEditorView: View {
                     }
                 }
                 .padding(.horizontal, 14)
-                .padding(.top, 2)
+                // Centred between the Meal Total card and the first food card:
+                // above, the stack's 6 + this; below, the header's 4 + the
+                // list's own `edge` of padding.
+                .padding(.top, edge - 2)
             }
         }
-        .padding(isTwoColumn ? 24 : 16)
+        .padding(.horizontal, edge)
+        .padding(.top, edge)
+        // Deliberately short under the chevrons (see above); `edge` otherwise.
+        .padding(.bottom, showsChevrons ? 4 : edge)
     }
 
     @ViewBuilder
@@ -266,25 +317,44 @@ struct MealEditorView: View {
                                      onEdit: { openEdit(food) })
                     }
                 }
-                .padding(isTwoColumn ? 24 : 16)
+                .padding(edge)
                 .padding(.bottom, usesSystemBars ? 24 : 0)
             }
             .scrollDismissesKeyboard(.immediately)
         }
     }
 
-    /// The drawn footer on iPhones: Add Food, then Cancel / Save / Edit.
+    /// The drawn footer on iPhones: Add Food and Save for Re-Use, then
+    /// Cancel / Save / Edit.
     private var footer: some View {
         VStack(spacing: 0) {
-            Button(action: openAddFood) {
-                HStack(spacing: 8) {
-                    Text("Add Food")
-                    Image(systemName: "plus.circle.fill")
+            HStack(spacing: 0) {
+                Button(action: openAddFood) {
+                    HStack(spacing: 8) {
+                        Text("Add Food")
+                        Image(systemName: "plus.circle.fill")
+                    }
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(settings.fgColor)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .contentShape(Rectangle())
                 }
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(settings.fgColor)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .contentShape(Rectangle())
+                if !editsSavedMeal {
+                    Rectangle().fill(MealStyle.track).frame(width: 0.5, height: 24)
+                    Button(action: saveForReuse) {
+                        HStack(spacing: 8) {
+                            Text("Save for Re-Use")
+                            Image(systemName: "square.and.arrow.down")
+                        }
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(settings.fgColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityHint("Keeps a copy of this meal to re-use in any empty meal")
+                }
             }
             .buttonStyle(.plain)
             Rectangle().fill(MealStyle.track).frame(height: 0.5).padding(.horizontal, 24)
@@ -304,9 +374,9 @@ struct MealEditorView: View {
                         .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(.black)
                         .frame(width: 92, height: 42)
-                        .background(slotExists ? settings.fgColor : MealStyle.tertiary, in: Capsule())
+                        .background(canSave ? settings.fgColor : MealStyle.tertiary, in: Capsule())
                 }
-                .disabled(!slotExists)
+                .disabled(!canSave)
                 .frame(maxWidth: .infinity)
                 Button(action: toggleEditing) {
                     HStack(spacing: 6) {
@@ -342,7 +412,7 @@ struct MealEditorView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(settings.fgColor)
-                .disabled(!slotExists)
+                .disabled(!canSave)
             }
             ToolbarItemGroup(placement: .bottomBar) {
                 Button(action: openAddFood) {
@@ -355,6 +425,12 @@ struct MealEditorView: View {
                 }
                 .tint(settings.fgColor)
                 .disabled(draft.foods.isEmpty)
+                if !editsSavedMeal {
+                    Button(action: saveForReuse) {
+                        Label("Save for Re-Use", systemImage: "square.and.arrow.down")
+                    }
+                    .tint(settings.fgColor)
+                }
             }
         }
     }
@@ -402,10 +478,79 @@ struct MealEditorView: View {
     }
 
     private func save() {
-        guard slotExists else { return }
         nameFocused = false
-        mealPlan.saveMeal(draft, at: slot)
+        if editsSavedMeal {
+            if let problem = mealPlan.savedMealProblem(draft) {
+                refuse(problem, focusName: Validation.trimmedName(draft.name) == nil)
+                return
+            }
+            mealPlan.updateSavedMeal(draft)
+        } else {
+            guard slotExists else { return }
+            mealPlan.saveMeal(draft, at: slot)
+        }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         dismiss()
+    }
+
+    // MARK: - save for re-use
+
+    /// Keeps a copy of the meal in the saved meals (Re-Use a Meal). The
+    /// editor stays open; the slot itself still saves with Save.
+    private func saveForReuse() {
+        nameFocused = false
+        switch mealPlan.checkSave(draft) {
+        case .needsName:
+            refuse("Name this meal first, then save it for re-use.", focusName: true)
+        case .needsFood:
+            refuse("Add a food first, then save it for re-use.", focusName: false)
+        case .new:
+            if let saved = mealPlan.addSavedMeal(draft) {
+                link(to: saved)
+                confirm("Saved \u{201C}\(saved.name)\u{201D}. Re-use it from any empty meal.")
+            }
+        case .unchanged(let existing):
+            link(to: existing)
+            confirm("\u{201C}\(existing.name)\u{201D} is already saved, just like this.")
+        case .differs(let existing):
+            conflict = existing
+        }
+    }
+
+    private func replaceSavedMeal(_ existing: Meal) {
+        conflict = nil
+        if let saved = mealPlan.replaceSavedMeal(id: existing.id, with: draft) {
+            link(to: saved)
+            confirm("Updated saved meal \u{201C}\(saved.name)\u{201D}.")
+        } else {
+            refuse("That saved meal is gone. Save again to keep this one.", focusName: false)
+        }
+    }
+
+    private func saveAsNewSavedMeal() {
+        conflict = nil
+        guard let saved = mealPlan.addSavedMeal(draft) else { return }
+        let renamed = saved.name != Validation.trimmedName(draft.name)
+        link(to: saved)
+        confirm(renamed ? "Saved as \u{201C}\(saved.name)\u{201D}: that name was taken."
+                        : "Saved \u{201C}\(saved.name)\u{201D}. Re-use it from any empty meal.")
+    }
+
+    /// The draft follows the saved meal it now matches, so saving again
+    /// updates that one (the link goes into the slot with Save).
+    private func link(to saved: Meal) {
+        draft.savedMealId = saved.id
+        draft.name = saved.name
+    }
+
+    private func confirm(_ text: String) {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        toast = MealToast(text: text, symbol: "checkmark.circle.fill")
+    }
+
+    private func refuse(_ text: String, focusName: Bool) {
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        toast = MealToast(text: text, symbol: "exclamationmark.circle.fill", isProblem: true)
+        if focusName { nameFocused = true }
     }
 }
