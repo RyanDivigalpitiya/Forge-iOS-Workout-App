@@ -193,19 +193,39 @@ struct SetMealTargetsView: View {
     private func stepOne(_ t: MealTargetsSettings) -> some View {
         VStack(spacing: 12) {
             stepHeading(1, "Set Weight, Height, & Daily Meal #")
+            // Stepper-driven readouts, not wheels: a wheel here sits in the
+            // page's scroll path, and a swipe meant to scroll spun the weight.
             HStack(alignment: .top, spacing: 8) {
                 labelledWheel("Meals") {
-                    WheelWithStepper(label: "Meals per day", selection: mealCountBinding(t),
-                                     options: Array(MealTargetsSettings.mealCountRange.reversed()),
-                                     display: { "\($0)" }, width: 90)
+                    let n = t.mealCount
+                    let range = MealTargetsSettings.mealCountRange
+                    StepperWheel(label: "Meals per day", value: "\(n)",
+                                 above: [range.contains(n + 1) ? "\(n + 1)" : "", range.contains(n + 2) ? "\(n + 2)" : ""],
+                                 below: [range.contains(n - 1) ? "\(n - 1)" : "", range.contains(n - 2) ? "\(n - 2)" : ""],
+                                 fontSize: 22,
+                                 canDecrease: n > range.lowerBound, canIncrease: n < range.upperBound,
+                                 onMinus: { mealCountBinding(t).wrappedValue = n - 1 },
+                                 onPlus: { mealCountBinding(t).wrappedValue = n + 1 })
                 }
                 labelledWheel("Weight") {
-                    WheelWithStepper(label: "Weight", selection: weightBinding(t), options: weightOptions,
-                                     display: { "\($0) \(unit.pluralLabel)" }, width: 104)
+                    let w = weightBinding(t).wrappedValue
+                    let range = weightOptions.last!...weightOptions.first!
+                    let label = { (v: Int) in range.contains(v) ? "\(v) \(unit.pluralLabel)" : "" }
+                    StepperWheel(label: "Weight", value: label(w), above: [label(w + 1), label(w + 2)],
+                                 below: [label(w - 1), label(w - 2)], fontSize: 22,
+                                 canDecrease: w > range.lowerBound, canIncrease: w < range.upperBound,
+                                 onMinus: { weightBinding(t).wrappedValue = w - 1 },
+                                 onPlus: { weightBinding(t).wrappedValue = w + 1 })
                 }
                 labelledWheel("Height") {
-                    WheelWithStepper(label: "Height", selection: heightBinding(t), options: heightOptions,
-                                     display: heightText, width: 96)
+                    let h = heightBinding(t).wrappedValue
+                    let range = heightOptions.last!...heightOptions.first!
+                    let label = { (v: Int) in range.contains(v) ? heightText(v) : "" }
+                    StepperWheel(label: "Height", value: label(h), above: [label(h + 1), label(h + 2)],
+                                 below: [label(h - 1), label(h - 2)], fontSize: 22,
+                                 canDecrease: h > range.lowerBound, canIncrease: h < range.upperBound,
+                                 onMinus: { heightBinding(t).wrappedValue = h - 1 },
+                                 onPlus: { heightBinding(t).wrappedValue = h + 1 })
                 }
             }
         }

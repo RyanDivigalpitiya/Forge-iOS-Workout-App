@@ -247,9 +247,9 @@ extension MealPlanViewModel {
             MealFood(food: foods.first { $0.name == name }!, amount: ServingSize(amount: amount, unit: unit))
         }
         let meals: [Meal?] = [
-            Meal(name: "Oats & Whey", foods: [item("Rolled Oats", 1, .cup), item("Whey Protein", 1, .piece), item("Banana", 1, .piece), item("Peanut Butter", 1, .tbsp)]),
+            Meal(name: "Oats & Whey", foods: [item("Rolled Oats", 1.5, .cup), item("Whey Protein", 1, .piece), item("Peanut Butter", 1.5, .tbsp), item("Honey", 0.5, .tbsp)]),
             Meal(name: "Chicken & Rice", foods: [item("Chicken Breast", 125, .g), item("White Rice, cooked", 2, .cup), item("Olive Oil", 1, .tbsp)]),
-            Meal(name: "Salmon & Potatoes", foods: [item("Salmon", 150, .g), item("Potato, baked", 300, .g), item("Broccoli", 1, .cup)]),
+            Meal(name: "Salmon & Potatoes", foods: [item("Salmon", 150, .g), item("Potato, baked", 400, .g), item("Broccoli", 2, .cup)]),
             nil
         ]
         let encoder = JSONEncoder()
@@ -270,6 +270,7 @@ extension MealPlanViewModel {
             Food(name: "Salmon", serving: ServingSize(amount: 100, unit: .g), perServing: Macros(calories: 208, protein: 20, carbs: 0, fat: 13)),
             Food(name: "Potato, baked", serving: ServingSize(amount: 100, unit: .g), perServing: Macros(calories: 93, protein: 2.5, carbs: 21, fat: 0.1)),
             Food(name: "Broccoli", serving: ServingSize(amount: 1, unit: .cup), perServing: Macros(calories: 31, protein: 2.5, carbs: 6, fat: 0.3)),
+            Food(name: "Honey", serving: ServingSize(amount: 1, unit: .tbsp), perServing: Macros(calories: 60, protein: 0, carbs: 15, fat: 0)),
             Food(name: "Greek Yogurt, plain", serving: ServingSize(amount: 170, unit: .g), perServing: Macros(calories: 100, protein: 17, carbs: 6, fat: 0))
         ]
     }
