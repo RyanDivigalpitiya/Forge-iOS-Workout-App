@@ -6,7 +6,7 @@ import Foundation
 /// `-ForgeQA` replaces the stored plans and history with the mock data
 /// and skips the notification and HealthKit permission prompts, so a UI
 /// test can drive a fresh simulator (the iPhone Duo QA runner uses it).
-/// It overwrites the "workoutPlans" and "completedWorkouts" keys: never
+/// It overwrites the "workoutPlans", "completedWorkouts" and meal-plan keys: never
 /// pass it to an install that holds real data.
 enum QALaunchOptions {
     #if DEBUG
@@ -22,6 +22,7 @@ enum QALaunchOptions {
         do {
             defaults.set(try JSONEncoder().encode(mockWorkoutPlans), forKey: "workoutPlans")
             defaults.set(try JSONEncoder().encode(mockCompletedWorkoutsLong), forKey: "completedWorkouts")
+            MealPlanViewModel.seedMock(into: defaults)
             Log.debug("[Forge] -ForgeQA: seeded mock plans and history")
         } catch {
             Log.debug("[Forge] -ForgeQA: could not encode the mock data: \(error)")

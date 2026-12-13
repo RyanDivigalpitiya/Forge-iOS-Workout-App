@@ -11,6 +11,7 @@ struct CompletedWorkoutsView: View {
     @State private var settingsViewIsPresented = false
     @State private var weightTrackingActive = false
     @State private var progressPhotosActive = false
+    @State private var mealPlansActive = false
 
     @StateObject private var sessionClient = SessionClient()
     @State private var workoutWithFriendActive = false
@@ -85,6 +86,11 @@ struct CompletedWorkoutsView: View {
                         } label: {
                             Label("Progress Photos", systemImage: "photo.on.rectangle.angled")
                         }
+                        Button {
+                            mealPlansActive = true
+                        } label: {
+                            Label("Meal Plans", systemImage: "fork.knife")
+                        }
                         Divider()
                         Button {
                             settingsViewIsPresented = true
@@ -148,6 +154,11 @@ struct CompletedWorkoutsView: View {
                 ProgressPhotosView()
                     .navigationTitle("Progress Photos")
                     .navigationBarTitleDisplayMode(.inline)
+            }
+            .navigationDestination(isPresented: $mealPlansActive) {
+                MealPlansView()
+                    .navigationTitle("Meal Plans")
+                    .navigationBarTitleDisplayMode(.large)
             }
             .navigationDestination(isPresented: $workoutWithFriendActive) {
                 WorkoutWithFriendView()
