@@ -187,6 +187,34 @@ final class MealPlanViewModelTests {
         #expect(vm.targets == clamped)
     }
 
+    @Test func aWheelJumpIsMadeUpByTheUnlockedMeals() {
+        let vm = started()
+        vm.updateInputs { $0.goal = .gain; $0.ratePerWeekLbs = 1; $0.proteinPerLb = 1.2 }
+        vm.toggleLock(slot: 3)
+        vm.setMealTarget(slot: 0, kind: .calories, to: 900)
+        #expect(vm.targets?.meals[0].macros.calories == 900)
+        #expect(vm.targets?.meals[3].macros.calories == 750, "locked meal untouched")
+        #expect(vm.mealTargetsAddUp)
+        #expect(vm.targets?.meals[1...2].map(\.macros.calories) == [675, 675])
+    }
+
+    @Test func resetUnlocksEverythingAndSplitsEvenly() {
+        let vm = started()
+        #expect(vm.mealSplitIsEven)
+        vm.toggleLock(slot: 0)
+        vm.adjustMealTarget(slot: 0, kind: .fat, direction: 1)
+        for slot in 1...3 { vm.toggleLock(slot: slot) }
+        vm.adjustMealTarget(slot: 2, kind: .protein, direction: 1)
+        #expect(!vm.mealSplitIsEven)
+        #expect(!vm.mealTargetsAddUp)
+        vm.resetMealSplit()
+        #expect(vm.mealSplitIsEven)
+        #expect(vm.mealTargetsAddUp)
+        #expect(vm.targets?.meals.allSatisfy { !$0.locked } == true)
+        let reloaded = MealPlanViewModel(userDefaults: testDefaults)
+        #expect(reloaded.targets == vm.targets)
+    }
+
     @Test func savingANamelessEmptyMealLeavesTheSlotEmpty() {
         let vm = started()
         vm.saveMeal(Meal(name: "   "), at: 0)

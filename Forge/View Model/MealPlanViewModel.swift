@@ -122,6 +122,35 @@ final class MealPlanViewModel: ObservableObject {
         save(targets, key: Self.targetsKey)
     }
 
+    /// A wheel jump: as many one-notch adjustments as it takes to reach
+    /// `value`, each made up by an unlocked other meal, saved once.
+    func setMealTarget(slot: Int, kind: MacroKind, to value: Double) {
+        guard var t = targets, t.meals.indices.contains(slot) else { return }
+        let notches = Int(((value - t.meals[slot].macros[kind]) / kind.targetNotch).rounded())
+        guard notches != 0 else { return }
+        for _ in 0..<abs(notches) {
+            t.meals = MealTargetsCalculator.adjust(t.meals, index: slot, kind: kind, direction: notches.signum())
+        }
+        targets = t
+        save(targets, key: Self.targetsKey)
+    }
+
+    /// True when every meal is unlocked and the daily targets are split evenly.
+    var mealSplitIsEven: Bool {
+        guard let t = targets, let daily else { return true }
+        let unlocked = t.meals.map { MealTarget(macros: $0.macros, locked: false) }
+        return t.meals == MealTargetsCalculator.resplit(daily: daily.macros, meals: unlocked)
+    }
+
+    /// Reset: unlock every meal and split the daily targets evenly again.
+    func resetMealSplit() {
+        guard var t = targets, let daily else { return }
+        let unlocked = t.meals.map { MealTarget(macros: $0.macros, locked: false) }
+        t.meals = MealTargetsCalculator.resplit(daily: daily.macros, meals: unlocked)
+        targets = t
+        save(targets, key: Self.targetsKey)
+    }
+
     func toggleLock(slot: Int) {
         guard var t = targets, t.meals.indices.contains(slot) else { return }
         t.meals[slot].locked.toggle()

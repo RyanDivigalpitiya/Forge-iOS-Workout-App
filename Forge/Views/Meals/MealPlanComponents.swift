@@ -49,18 +49,22 @@ struct MacroIcon: View {
     }
 }
 
-/// White column label ("Calories").
+/// White column label ("Calories"). Every chip is the size of the
+/// "Calories" one, so a row of them lines up.
 struct MacroLabelChip: View {
     let text: String
 
     var body: some View {
-        Text(text)
-            .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(.black)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(6)
-            .background(MealStyle.labelChip, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        ZStack {
+            Text(MacroKind.calories.title).hidden()
+            Text(text)
+        }
+        .font(.system(size: 12, weight: .bold))
+        .foregroundStyle(.black)
+        .lineLimit(1)
+        .fixedSize()
+        .padding(6)
+        .background(MealStyle.labelChip, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }
 
@@ -108,13 +112,13 @@ struct MacroGapLabel: View {
     }
 }
 
-/// The split − | + capsule from the exercise editor, in the theme colour.
-/// Holding a side repeats it.
+/// The split − | + capsule from the exercise editor (85 × 30, theme colour),
+/// for steppers that have no wheel above them. Holding a side repeats it.
 struct StepperCapsule: View {
     let label: String
     var canDecrease = true
     var canIncrease = true
-    var height: CGFloat = 32
+    var height: CGFloat = 30
     let onMinus: () -> Void
     let onPlus: () -> Void
 
@@ -139,7 +143,8 @@ struct StepperCapsule: View {
             action()
         } label: {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(size: 15))
+                .bold()
                 .foregroundStyle(.black)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
@@ -149,109 +154,6 @@ struct StepperCapsule: View {
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.35)
         .accessibilityLabel(a11y)
-    }
-}
-
-/// A wheel's look without the wheel: the value with its neighbours fading
-/// above and below, driven by a stepper. Used where a real wheel would steal
-/// the page's scroll (the list of meal targets).
-struct StepperWheel: View {
-    let label: String
-    let value: String
-    /// Nearest first.
-    let above: [String]
-    /// Nearest first.
-    let below: [String]
-    var fontSize: CGFloat = 20
-    var canDecrease = true
-    var canIncrease = true
-    let onMinus: () -> Void
-    let onPlus: () -> Void
-
-    @EnvironmentObject var settings: GlobalSettings
-
-    var body: some View {
-        VStack(spacing: 10) {
-            VStack(spacing: 0) {
-                neighbour(above.count > 1 ? above[1] : "", far: true)
-                neighbour(above.first ?? "", far: false)
-                Text(value)
-                    .font(.system(size: fontSize, weight: .bold))
-                    .foregroundStyle(settings.fgColor)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .frame(height: fontSize + 8)
-                neighbour(below.first ?? "", far: false)
-                neighbour(below.count > 1 ? below[1] : "", far: true)
-            }
-            StepperCapsule(label: label, canDecrease: canDecrease, canIncrease: canIncrease,
-                           onMinus: onMinus, onPlus: onPlus)
-                .frame(maxWidth: 76)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityValue(value)
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: if canIncrease { onPlus() }
-            case .decrement: if canDecrease { onMinus() }
-            @unknown default: break
-            }
-        }
-    }
-
-    private func neighbour(_ text: String, far: Bool) -> some View {
-        Text(text)
-            .font(.system(size: far ? 12 : 16, weight: .semibold))
-            .foregroundStyle(far ? MealStyle.faint : MealStyle.tertiary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            .scaleEffect(x: 1, y: far ? 0.7 : 0.86)
-            .frame(height: far ? 14 : 20)
-    }
-}
-
-/// A real wheel picker with a − | + capsule under it, like the exercise
-/// editor's. `options` are in display order (largest first, as Forge's
-/// wheels run); the capsule moves one option at a time.
-struct WheelWithStepper<Value: Hashable>: View {
-    let label: String
-    @Binding var selection: Value
-    let options: [Value]
-    let display: (Value) -> String
-    var width: CGFloat = 96
-    var height: CGFloat = 120
-
-    @EnvironmentObject var settings: GlobalSettings
-
-    var body: some View {
-        VStack(spacing: 10) {
-            Picker(label, selection: $selection) {
-                ForEach(options, id: \.self) { option in
-                    Text(display(option))
-                        .foregroundColor(settings.fgColor)
-                        .tag(option)
-                }
-            }
-            .pickerStyle(.wheel)
-            .frame(width: width, height: height)
-            .clipped()
-            .contentShape(Rectangle())
-
-            StepperCapsule(label: label,
-                           canDecrease: index.map { $0 < options.count - 1 } ?? false,
-                           canIncrease: index.map { $0 > 0 } ?? false,
-                           onMinus: { step(by: 1) },
-                           onPlus: { step(by: -1) })
-                .frame(width: min(width, 76))
-        }
-    }
-
-    private var index: Int? { options.firstIndex(of: selection) }
-
-    private func step(by offset: Int) {
-        guard let i = index, options.indices.contains(i + offset) else { return }
-        selection = options[i + offset]
     }
 }
 

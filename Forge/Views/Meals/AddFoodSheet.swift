@@ -385,7 +385,7 @@ struct AddFoodSheet: View {
                                        canIncrease: entry.serving.amount < unit.maxAmount,
                                        onMinus: { stepServing(-1) },
                                        onPlus: { stepServing(1) })
-                            .frame(width: 76)
+                            .frame(width: 85)
                     }
                     Picker("Serving unit", selection: Binding(get: { entry.serving.unit }, set: { newUnit in
                         // Same kind of unit: convert (170 g → 6 oz), so flipping
@@ -412,11 +412,11 @@ struct AddFoodSheet: View {
                         VStack(spacing: 8) {
                             MacroIcon(kind: kind, size: 28)
                             MacroLabelChip(text: kind.title)
-                            WheelWithStepper(label: kind.title,
-                                             selection: $entry.values[kind.rawValue],
-                                             options: macroOptions(kind, including: entry.values[kind.rawValue]),
-                                             display: { "\($0)" + kind.unitSuffix },
-                                             width: wheelWidth, height: 110)
+                            WheelStepperColumn(label: kind.title,
+                                               selection: $entry.values[kind.rawValue],
+                                               options: macroOptions(kind, including: entry.values[kind.rawValue]),
+                                               display: { "\($0)" + kind.unitSuffix },
+                                               width: wheelWidth)
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -511,10 +511,10 @@ struct AddFoodSheet: View {
                 Text("How much goes in this meal?")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(MealStyle.titleGrey)
-                WheelWithStepper(label: "Amount", selection: $amount.amount,
-                                 options: amountOptions,
-                                 display: { amount.unit.displayAmount($0) + " " + amount.unit.label(for: $0) },
-                                 width: 170, height: 120)
+                WheelStepperColumn(label: "Amount", selection: $amount.amount,
+                                   options: amountOptions,
+                                   display: { amount.unit.displayAmount($0) + " " + amount.unit.label(for: $0) },
+                                   width: 130)
                 let units = food.serving.unit.compatibleUnits
                 if units.count > 1 {
                     Picker("Unit", selection: Binding(get: { amount.unit }, set: { newUnit in

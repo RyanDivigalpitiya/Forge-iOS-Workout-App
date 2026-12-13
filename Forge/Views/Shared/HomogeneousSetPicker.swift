@@ -72,72 +72,15 @@ struct HomogeneousSetPicker: View {
         )
     }
 
-    private func decrementWeight() {
-        if let next = WeightWheelOption.adjacent(below: snappedSelection, in: weightOptions) {
-            weight = next
-            feedbackGenerator.impactOccurred()
-        }
-    }
-
-    private func incrementWeight() {
-        if let next = WeightWheelOption.adjacent(above: snappedSelection, in: weightOptions) {
-            weight = next
-            feedbackGenerator.impactOccurred()
-        }
-    }
-
     var body: some View {
+        let weightRows = weightOptions
+        let weightLabels = Dictionary(weightRows.map { ($0.lbStorage, $0.display) }, uniquingKeysWith: { first, _ in first })
         VStack(spacing: 16) {
         HStack {
 
             // SETS SELECTOR
-            VStack {
-                Picker(selection: $sets, label: Text("Sets")) {
-                    ForEach(setsRange, id: \.self) { value in
-                        Text("\(value) set\(value == 1 ? "" : "s")")
-                            .foregroundColor(settings.fgColor)
-                            .tag(value)
-                    }
-                }
-                .pickerStyle(WheelPickerStyle())
-                .frame(width: 100)
-                .frame(maxHeight: wheelSelectorSize)
-
-                HStack() {
-                    // DECREMENT
-                    Button(action: {
-                        if sets > minSets {
-                            sets -= 1
-                            feedbackGenerator.impactOccurred()
-                        }
-                    }) {
-                        Image(systemName: "minus")
-                            .foregroundColor(.black)
-                            .font(.system(size: buttonPlusMinusIconSize))
-                            .bold()
-                            .padding(buttonPlusMinusSize)
-                    }
-
-                    Rectangle().frame(width: 1, height: 18).foregroundColor(.black).opacity(0.3)
-
-                    // INCREMENT
-                    Button(action: {
-                        if sets < maxSets {
-                            sets += 1
-                            feedbackGenerator.impactOccurred()
-                        }
-                    }) {
-                        Image(systemName: "plus")
-                            .foregroundColor(.black)
-                            .font(.system(size: buttonPlusMinusIconSize))
-                            .bold()
-                            .padding(buttonPlusMinusSize)
-                    }
-                }
-                .frame(width: buttonPlusMinusWidth, height: buttonPlusMinusHeight)
-                .background(settings.fgColor)
-                .cornerRadius(settings.cornerRadiusSmall)
-            }
+            WheelStepperColumn(label: "Sets", selection: $sets, options: setsRange,
+                               display: { "\($0) set\($0 == 1 ? "" : "s")" })
 
             // "X"
             VStack {
@@ -148,43 +91,9 @@ struct HomogeneousSetPicker: View {
             }
 
             // WEIGHT SELECTOR
-            VStack {
-                Picker(selection: weightSelection, label: Text("Weight")) {
-                    ForEach(weightOptions, id: \.lbStorage) { opt in
-                        Text(opt.display)
-                            .foregroundColor(settings.fgColor)
-                            .tag(opt.lbStorage)
-                    }
-                }
-                .pickerStyle(WheelPickerStyle())
-                .frame(maxHeight: wheelSelectorSize)
-                .frame(width: 100)
-
-                HStack() {
-                    // DECREMENT
-                    Button(action: { decrementWeight() }) {
-                        Image(systemName: "minus")
-                            .foregroundColor(.black)
-                            .font(.system(size: buttonPlusMinusIconSize))
-                            .bold()
-                            .padding(buttonPlusMinusSize)
-                    }
-
-                    Rectangle().frame(width: 1, height: 18).foregroundColor(.black).opacity(0.3)
-
-                    // INCREMENT
-                    Button(action: { incrementWeight() }) {
-                        Image(systemName: "plus")
-                            .foregroundColor(.black)
-                            .font(.system(size: buttonPlusMinusIconSize))
-                            .bold()
-                            .padding(buttonPlusMinusSize)
-                    }
-                }
-                .frame(width: buttonPlusMinusWidth, height: buttonPlusMinusHeight)
-                .background(settings.fgColor)
-                .cornerRadius(settings.cornerRadiusSmall)
-            }
+            WheelStepperColumn(label: "Weight", selection: weightSelection,
+                               options: weightRows.map(\.lbStorage),
+                               display: { weightLabels[$0] ?? "\($0)" })
 
             // "X"
             VStack {
@@ -195,53 +104,8 @@ struct HomogeneousSetPicker: View {
             }
 
             // REPS SELECTOR
-            VStack {
-                Picker(selection: $reps, label: Text("Reps")) {
-                    ForEach(repsRange, id: \.self) { value in
-                        Text("\(value) rep\(value == 1 ? "" : "s")")
-                            .foregroundColor(settings.fgColor)
-                            .tag(value)
-                    }
-                }
-                .pickerStyle(WheelPickerStyle())
-                .frame(maxHeight: wheelSelectorSize)
-                .frame(width: 100)
-
-                HStack() {
-                    // DECREMENT
-                    Button(action: {
-                        if reps > minReps {
-                            reps -= 1
-                            feedbackGenerator.impactOccurred()
-                        }
-                    }) {
-                        Image(systemName: "minus")
-                            .foregroundColor(.black)
-                            .font(.system(size: buttonPlusMinusIconSize))
-                            .bold()
-                            .padding(buttonPlusMinusSize)
-                    }
-
-                    Rectangle().frame(width: 1, height: 18).foregroundColor(.black).opacity(0.3)
-
-                    // INCREMENT
-                    Button(action: {
-                        if reps < maxReps {
-                            reps += 1
-                            feedbackGenerator.impactOccurred()
-                        }
-                    }) {
-                        Image(systemName: "plus")
-                            .foregroundColor(.black)
-                            .font(.system(size: buttonPlusMinusIconSize))
-                            .bold()
-                            .padding(buttonPlusMinusSize)
-                    }
-                }
-                .frame(width: buttonPlusMinusWidth, height: buttonPlusMinusHeight)
-                .background(settings.fgColor)
-                .cornerRadius(settings.cornerRadiusSmall)
-            }
+            WheelStepperColumn(label: "Reps", selection: $reps, options: repsRange,
+                               display: { "\($0) rep\($0 == 1 ? "" : "s")" })
         }
         .background(
             GeometryReader { geo in

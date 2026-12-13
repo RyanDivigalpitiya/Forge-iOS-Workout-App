@@ -193,39 +193,19 @@ struct SetMealTargetsView: View {
     private func stepOne(_ t: MealTargetsSettings) -> some View {
         VStack(spacing: 12) {
             stepHeading(1, "Set Weight, Height, & Daily Meal #")
-            // Stepper-driven readouts, not wheels: a wheel here sits in the
-            // page's scroll path, and a swipe meant to scroll spun the weight.
             HStack(alignment: .top, spacing: 8) {
                 labelledWheel("Meals") {
-                    let n = t.mealCount
-                    let range = MealTargetsSettings.mealCountRange
-                    StepperWheel(label: "Meals per day", value: "\(n)",
-                                 above: [range.contains(n + 1) ? "\(n + 1)" : "", range.contains(n + 2) ? "\(n + 2)" : ""],
-                                 below: [range.contains(n - 1) ? "\(n - 1)" : "", range.contains(n - 2) ? "\(n - 2)" : ""],
-                                 fontSize: 22,
-                                 canDecrease: n > range.lowerBound, canIncrease: n < range.upperBound,
-                                 onMinus: { mealCountBinding(t).wrappedValue = n - 1 },
-                                 onPlus: { mealCountBinding(t).wrappedValue = n + 1 })
+                    WheelStepperColumn(label: "Meals per day", selection: mealCountBinding(t),
+                                       options: Array(MealTargetsSettings.mealCountRange.reversed()),
+                                       display: { "\($0)" }, width: stepOneColumnWidth)
                 }
                 labelledWheel("Weight") {
-                    let w = weightBinding(t).wrappedValue
-                    let range = weightOptions.last!...weightOptions.first!
-                    let label = { (v: Int) in range.contains(v) ? "\(v) \(unit.pluralLabel)" : "" }
-                    StepperWheel(label: "Weight", value: label(w), above: [label(w + 1), label(w + 2)],
-                                 below: [label(w - 1), label(w - 2)], fontSize: 22,
-                                 canDecrease: w > range.lowerBound, canIncrease: w < range.upperBound,
-                                 onMinus: { weightBinding(t).wrappedValue = w - 1 },
-                                 onPlus: { weightBinding(t).wrappedValue = w + 1 })
+                    WheelStepperColumn(label: "Weight", selection: weightBinding(t), options: weightOptions,
+                                       display: { "\($0) \(unit.pluralLabel)" }, width: stepOneColumnWidth)
                 }
                 labelledWheel("Height") {
-                    let h = heightBinding(t).wrappedValue
-                    let range = heightOptions.last!...heightOptions.first!
-                    let label = { (v: Int) in range.contains(v) ? heightText(v) : "" }
-                    StepperWheel(label: "Height", value: label(h), above: [label(h + 1), label(h + 2)],
-                                 below: [label(h - 1), label(h - 2)], fontSize: 22,
-                                 canDecrease: h > range.lowerBound, canIncrease: h < range.upperBound,
-                                 onMinus: { heightBinding(t).wrappedValue = h - 1 },
-                                 onPlus: { heightBinding(t).wrappedValue = h + 1 })
+                    WheelStepperColumn(label: "Height", selection: heightBinding(t), options: heightOptions,
+                                       display: heightText, width: stepOneColumnWidth)
                 }
             }
         }
@@ -269,7 +249,7 @@ struct SetMealTargetsView: View {
                                    canIncrease: rateStep(t, by: 1) > t.ratePerWeekLbs + 0.001,
                                    onMinus: { let r = rateStep(t, by: -1); mealPlan.updateInputs { $0.ratePerWeekLbs = r } },
                                    onPlus: { let r = rateStep(t, by: 1); mealPlan.updateInputs { $0.ratePerWeekLbs = r } })
-                        .frame(width: 76)
+                        .frame(width: 85)
                 }
             }
             .frame(minHeight: 32)
@@ -292,7 +272,7 @@ struct SetMealTargetsView: View {
                                canIncrease: proteinStep(t, by: 1) > t.proteinPerLb + 0.0001,
                                onMinus: { let p = proteinStep(t, by: -1); mealPlan.updateInputs { $0.proteinPerLb = p } },
                                onPlus: { let p = proteinStep(t, by: 1); mealPlan.updateInputs { $0.proteinPerLb = p } })
-                    .frame(width: 76)
+                    .frame(width: 85)
             }
             .frame(minHeight: 32)
         }
@@ -368,6 +348,20 @@ struct SetMealTargetsView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(MealStyle.secondary)
                         .multilineTextAlignment(.center)
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation { mealPlan.resetMealSplit() }
+                    } label: {
+                        Label("Reset", systemImage: "arrow.counterclockwise")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(settings.fgColor)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(mealPlan.mealSplitIsEven)
+                    .opacity(mealPlan.mealSplitIsEven ? 0.4 : 1)
+                    .accessibilityHint("Unlocks every meal and splits the daily targets evenly again")
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top),
                                          count: isTwoColumn ? 2 : 1), spacing: 14) {
@@ -396,18 +390,14 @@ struct SetMealTargetsView: View {
             }
             HStack(alignment: .top, spacing: 6) {
                 ForEach(MacroKind.allCases) { kind in
-                    let value = target.macros[kind]
-                    let notch = kind.targetNotch
                     VStack(spacing: 8) {
                         MacroLabelChip(text: kind.title)
-                        StepperWheel(label: "Meal \(slot + 1) \(kind.title.lowercased())",
-                                     value: kind.format(value),
-                                     above: [kind.format(value + notch), kind.format(value + 2 * notch)],
-                                     below: [value - notch >= 0 ? kind.format(value - notch) : "",
-                                             value - 2 * notch >= 0 ? kind.format(value - 2 * notch) : ""],
-                                     canDecrease: value > 0,
-                                     onMinus: { mealPlan.adjustMealTarget(slot: slot, kind: kind, direction: -1) },
-                                     onPlus: { mealPlan.adjustMealTarget(slot: slot, kind: kind, direction: 1) })
+                        WheelStepperColumn(label: "Meal \(slot + 1) \(kind.title.lowercased())",
+                                           selection: Binding(get: { Int(target.macros[kind].rounded()) },
+                                                              set: { mealPlan.setMealTarget(slot: slot, kind: kind, to: Double($0)) }),
+                                           options: mealTargetOptions(kind, current: target.macros[kind]),
+                                           display: { "\($0)" + kind.unitSuffix },
+                                           width: mealColumnWidth)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -417,6 +407,39 @@ struct SetMealTargetsView: View {
     }
 
     // MARK: - wheels
+
+    /// Step 1's three wheels: the exercise editor's 100pt, narrower if the card is.
+    private var stepOneColumnWidth: CGFloat {
+        let card = isSplit ? 400 : width
+        return max(60, min(100, (card - 32 - 32 - 16) / 3))
+    }
+
+    /// Four wheels to a meal card.
+    private var mealColumnWidth: CGFloat {
+        let card: CGFloat
+        if isSplit {
+            card = width - 401 - 48
+        } else if isTwoColumn {
+            card = (width - 32 - 14) / 2
+        } else {
+            card = width - 32
+        }
+        return max(56, min(100, (card - 32 - 18) / 4))
+    }
+
+    /// A window around the meal's value (±400 cal, ±60 g) in notches, largest
+    /// first. Sixteen wheels listing 0 to the whole day's total each made the
+    /// page heavy; the window moves with the value as it changes.
+    private func mealTargetOptions(_ kind: MacroKind, current: Double) -> [Int] {
+        let notch = Int(kind.targetNotch)
+        let now = Int(current.rounded())
+        let reach = kind == .calories ? 400 : 60
+        let top = now + reach
+        let bottom = max(0, now - reach)
+        var values = Array(stride(from: top, through: bottom, by: -notch))
+        if !values.contains(now) { values.append(now); values.sort(by: >) }
+        return values
+    }
 
     private func mealCountBinding(_ t: MealTargetsSettings) -> Binding<Int> {
         Binding(get: { t.mealCount }, set: { newCount in
