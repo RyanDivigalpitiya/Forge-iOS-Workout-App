@@ -387,7 +387,7 @@ struct SetMealTargetsView: View {
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)
                 Spacer()
-                Toggle("Lock", isOn: Binding(get: { target.locked }, set: { _ in mealPlan.toggleLock(slot: slot) }))
+                Toggle("Lock", isOn: Binding(get: { target.locked }, set: { if $0 != target.locked { mealPlan.toggleLock(slot: slot) } }))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(MealStyle.secondary)
                     .tint(Color.green)

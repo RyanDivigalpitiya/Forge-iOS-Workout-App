@@ -49,6 +49,10 @@ struct MealEditorView: View {
     private var isTwoColumn: Bool { !isSplit && width >= 600 }
 
     private var target: Macros { mealPlan.mealTarget(at: slot) ?? .zero }
+    /// False when Set Meal Targets (opened from this editor) lowered the meal
+    /// count below this slot: then saving has nowhere to go, so it's refused
+    /// out loud instead of dropped.
+    private var slotExists: Bool { slot < (mealPlan.targets?.mealCount ?? 0) }
     private var status: [MealTargetsCalculator.Status] {
         let totals = draft.totals
         return MacroKind.allCases.map { MealTargetsCalculator.status(total: totals[$0], target: target[$0], kind: $0) }
@@ -99,6 +103,18 @@ struct MealEditorView: View {
 
     private var header: some View {
         VStack(spacing: 6) {
+            if !slotExists {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(settings.fgColor)
+                    Text("Meal \(slot + 1) is no longer in your plan: Set Meal Targets now has \(mealPlan.targets?.mealCount ?? 0) meals. Raise the meal count to save this meal.")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(12)
+                .background(settings.fgColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
             Text("MEAL \(slot + 1) OF \(mealPlan.targets?.mealCount ?? slot + 1)")
                 .font(.system(size: 12, weight: .bold))
                 .kerning(0.6)
@@ -282,8 +298,9 @@ struct MealEditorView: View {
                         .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(.black)
                         .frame(width: 92, height: 42)
-                        .background(settings.fgColor, in: Capsule())
+                        .background(slotExists ? settings.fgColor : MealStyle.tertiary, in: Capsule())
                 }
+                .disabled(!slotExists)
                 .frame(maxWidth: .infinity)
                 Button(action: toggleEditing) {
                     HStack(spacing: 6) {
@@ -319,6 +336,7 @@ struct MealEditorView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(settings.fgColor)
+                .disabled(!slotExists)
             }
             ToolbarItemGroup(placement: .bottomBar) {
                 Button(action: openAddFood) {
@@ -383,6 +401,7 @@ struct MealEditorView: View {
     }
 
     private func save() {
+        guard slotExists else { return }
         nameFocused = false
         mealPlan.saveMeal(draft, at: slot)
         UINotificationFeedbackGenerator().notificationOccurred(.success)

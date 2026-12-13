@@ -40,6 +40,9 @@ struct AddFoodSheet: View {
     @State private var amount: ServingSize
     @State private var amountReturnsToHistory: Bool
     @State private var width: CGFloat = 0
+    /// The closed Duo's side column, which this sheet spans: its clock and
+    /// status draw over the sheet's top-right, so the header keeps clear of it.
+    @State private var sideColumnInset: CGFloat = 0
     @FocusState private var focusedField: Field?
 
     private enum Field { case search, name }
@@ -118,6 +121,7 @@ struct AddFoodSheet: View {
     var body: some View {
         VStack(spacing: 12) {
             topBar
+                .padding(.trailing, sideColumnInset)
             if isAddMode && stage != .amount {
                 Picker("Add Food", selection: tabBinding) {
                     Text("History").tag(Stage.history)
@@ -125,6 +129,7 @@ struct AddFoodSheet: View {
                         .tag(stage == .editEntry ? Stage.editEntry : Stage.newEntry)
                 }
                 .pickerStyle(.segmented)
+                .padding(.trailing, sideColumnInset)
             }
             switch stage {
             case .history: historyStage
@@ -136,6 +141,7 @@ struct AddFoodSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(MealStyle.sheet.ignoresSafeArea())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.trailing } action: { sideColumnInset = $0 }
         .forgeSheetSpansSideColumn()
         .presentationDetents([Self.amountDetent, .large], selection: $detent)
         .presentationDragIndicator(.hidden)
