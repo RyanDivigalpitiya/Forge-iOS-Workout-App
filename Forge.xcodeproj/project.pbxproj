@@ -35,6 +35,11 @@
 		F1F8509F2A4958890093EE01 /* BlurView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F8509E2A4958890093EE01 /* BlurView.swift */; };
 		FC000000000000000000AA02 /* SessionClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000AA01 /* SessionClient.swift */; };
 		FC000000000000000000AA03 /* Log.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC000000000000000000AA04 /* Log.swift */; };
+		FCB0DE000000000000C00001 /* Macros.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000C00002 /* Macros.swift */; };
+		FCB0DE000000000000C00003 /* MealTargets.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000C00004 /* MealTargets.swift */; };
+		FCB0DE000000000000C00005 /* MealPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000C00006 /* MealPlan.swift */; };
+		FCB0DE000000000000C00007 /* MealTargetsCalculator.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000C00008 /* MealTargetsCalculator.swift */; };
+		FCB0DE000000000000C00009 /* MealPlanViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000C0000A /* MealPlanViewModel.swift */; };
 		FCB0DE000000000000BA0001 /* BodyWeightEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000BA0002 /* BodyWeightEntry.swift */; };
 		FCB0DE000000000000BA0003 /* BodyWeightViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000BA0004 /* BodyWeightViewModel.swift */; };
 		FCB0DE000000000000BA0005 /* WeightUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000BA0006 /* WeightUnit.swift */; };
@@ -125,6 +130,11 @@
 		F1F8509E2A4958890093EE01 /* BlurView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlurView.swift; sourceTree = "<group>"; };
 		FC000000000000000000AA01 /* SessionClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionClient.swift; sourceTree = "<group>"; };
 		FC000000000000000000AA04 /* Log.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Log.swift; sourceTree = "<group>"; };
+		FCB0DE000000000000C00002 /* Macros.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Macros.swift; sourceTree = "<group>"; };
+		FCB0DE000000000000C00004 /* MealTargets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealTargets.swift; sourceTree = "<group>"; };
+		FCB0DE000000000000C00006 /* MealPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealPlan.swift; sourceTree = "<group>"; };
+		FCB0DE000000000000C00008 /* MealTargetsCalculator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealTargetsCalculator.swift; sourceTree = "<group>"; };
+		FCB0DE000000000000C0000A /* MealPlanViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealPlanViewModel.swift; sourceTree = "<group>"; };
 		FCB0DE000000000000BA0002 /* BodyWeightEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyWeightEntry.swift; sourceTree = "<group>"; };
 		FCB0DE000000000000BA0004 /* BodyWeightViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyWeightViewModel.swift; sourceTree = "<group>"; };
 		FCB0DE000000000000BA0006 /* WeightUnit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeightUnit.swift; sourceTree = "<group>"; };
@@ -257,6 +267,8 @@
 				C10000122B0000000000AA0C /* PhoneSessionManager.swift */,
 				FC000000000000000000AA01 /* SessionClient.swift */,
 				FC000000000000000000AA04 /* Log.swift */,
+				FCB0DE000000000000C00008 /* MealTargetsCalculator.swift */,
+				FCB0DE000000000000C0000A /* MealPlanViewModel.swift */,
 				F1F8508F2A493E460093EE01 /* TestingViewModel.playground */,
 			);
 			path = "View Model";
@@ -274,6 +286,9 @@
 				C10000002B0000000000AA01 /* EditorMode.swift */,
 				C100000E2B0000000000AA08 /* WorkoutActivityAttributes.swift */,
 				F10F00012F8579A300FAE979 /* PlanTransferType.swift */,
+				FCB0DE000000000000C00002 /* Macros.swift */,
+				FCB0DE000000000000C00004 /* MealTargets.swift */,
+				FCB0DE000000000000C00006 /* MealPlan.swift */,
 				F1F8508A2A4936250093EE01 /* TestingDataModel.playground */,
 			);
 			path = "Data Model";
@@ -513,6 +528,11 @@
 				FCB0DE000000000000BA0005 /* WeightUnit.swift in Sources */,
 				FCB0DE000000000000BA0007 /* ProgressPhotoEntry.swift in Sources */,
 				FCB0DE000000000000BA0009 /* ProgressPhotosViewModel.swift in Sources */,
+				FCB0DE000000000000C00001 /* Macros.swift in Sources */,
+				FCB0DE000000000000C00003 /* MealTargets.swift in Sources */,
+				FCB0DE000000000000C00005 /* MealPlan.swift in Sources */,
+				FCB0DE000000000000C00007 /* MealTargetsCalculator.swift in Sources */,
+				FCB0DE000000000000C00009 /* MealPlanViewModel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
