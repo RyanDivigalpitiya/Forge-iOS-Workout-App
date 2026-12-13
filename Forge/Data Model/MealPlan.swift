@@ -165,16 +165,16 @@ struct GramWeights: Codable, Equatable, Hashable {
         }
     }
 
-    /// "1 piece = 1 large egg, 53 g" / "1 cup (slices) = 159 g"; nil when
-    /// the unit has no weight or is itself a weight.
+    /// "1 piece = 1 large egg, 53 g" / "1 piece = 12 g" / "1 cup (slices) =
+    /// 159 g"; nil when the unit has no weight or is itself a weight.
     func caption(for unit: ServingUnit) -> String? {
         switch unit.dimension {
         case .mass:
             return nil
         case .count:
             guard let perPiece else { return nil }
-            let what = pieceName.map { "1 \($0)" } ?? "1 piece"
-            return "1 piece = \(what), \(Self.gramsText(perPiece))"
+            guard let pieceName, !pieceName.isEmpty else { return "1 piece = \(Self.gramsText(perPiece))" }
+            return "1 piece = 1 \(pieceName), \(Self.gramsText(perPiece))"
         case .volume:
             guard let perMl else { return nil }
             let form = (volumeForm?.isEmpty == false) ? " (\(volumeForm!))" : ""
@@ -189,10 +189,16 @@ struct GramWeights: Codable, Equatable, Hashable {
 
 /// Where a saved food's numbers came from, when not typed in New Entry.
 struct FoodSource: Codable, Equatable, Hashable {
-    enum Database: String, Codable { case canadianNutrientFile }
+    enum Database: String, Codable {
+        /// Health Canada's Canadian Nutrient File (Add Food's search).
+        case canadianNutrientFile
+        /// Open Food Facts' Canadian products (Scan Barcode).
+        case openFoodFacts
+    }
 
     var database: Database
-    /// The food's code in that database (CNF Food_Code, e.g. "842").
+    /// The food's code in that database (CNF Food_Code, e.g. "842"; for Open
+    /// Food Facts the barcode zero-padded to 14 digits).
     var code: String
     /// Calories or macros changed in Edit Entry since it was added: shown as
     /// "based on" the source, no longer the source's own values.
@@ -202,11 +208,21 @@ struct FoodSource: Codable, Equatable, Hashable {
     var publisher: String {
         switch database {
         case .canadianNutrientFile: return "Health Canada"
+        case .openFoodFacts: return "Open Food Facts"
         }
     }
 
     /// "Health Canada" / "Based on Health Canada".
     var label: String { edited ? "Based on \(publisher)" : publisher }
+
+    /// Under Edit Entry's macros: whose values these are.
+    var valuesNote: String {
+        if edited { return "Changed from \(publisher)\u{2019}s values" }
+        switch database {
+        case .canadianNutrientFile: return "Health Canada\u{2019}s values (Canadian Nutrient File)"
+        case .openFoodFacts: return "Open Food Facts\u{2019} values (from the label)"
+        }
+    }
 }
 
 /// A saved food: what's in one serving of it.
@@ -221,9 +237,13 @@ struct Food: Identifiable, Codable, Equatable {
     var weights: GramWeights?
     /// Where its numbers came from (database foods).
     var source: FoodSource?
+    /// The barcode it was scanned or saved under (`Barcode.key`, 14 digits),
+    /// so scanning the package again finds it: an Open Food Facts product, or
+    /// a food made in New Entry after a scan found nothing.
+    var barcode: String?
 
     init(id: UUID = UUID(), name: String, serving: ServingSize, perServing: Macros, lastUsed: Date? = nil,
-         weights: GramWeights? = nil, source: FoodSource? = nil) {
+         weights: GramWeights? = nil, source: FoodSource? = nil, barcode: String? = nil) {
         self.id = id
         self.name = name
         self.serving = serving
@@ -231,6 +251,7 @@ struct Food: Identifiable, Codable, Equatable {
         self.lastUsed = lastUsed
         self.weights = weights
         self.source = source
+        self.barcode = barcode
     }
 
     /// Units it can be measured in, in display order.

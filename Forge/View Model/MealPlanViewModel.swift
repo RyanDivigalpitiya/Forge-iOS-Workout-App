@@ -362,17 +362,31 @@ final class MealPlanViewModel: ObservableObject {
 
     // MARK: - food library
 
+    /// `barcode`: the scan that found nothing, so scanning it again finds this food.
     @discardableResult
-    func createFood(name: String, serving: ServingSize, perServing: Macros) -> Food {
-        let food = Food(name: Validation.trimmedFoodName(name) ?? name, serving: serving, perServing: perServing)
+    func createFood(name: String, serving: ServingSize, perServing: Macros, barcode: String? = nil) -> Food {
+        let food = Food(name: Validation.trimmedFoodName(name) ?? name, serving: serving, perServing: perServing,
+                        barcode: barcode)
         library.append(food)
         save(library, key: Self.libraryKey)
         return food
     }
 
-    /// Saves a food picked from a database (Health Canada's list). A food from
-    /// the same source already saved is used instead, so the library never
-    /// holds it twice.
+    /// The saved food scanned under any of `keys` (`Barcode.keys`), the most
+    /// recently used first.
+    func food(barcodeKeys keys: [String]) -> Food? {
+        for key in keys {
+            let matches = library.filter { $0.barcode == key }
+            if let best = matches.max(by: { ($0.lastUsed ?? .distantPast) < ($1.lastUsed ?? .distantPast) }) {
+                return best
+            }
+        }
+        return nil
+    }
+
+    /// Saves a food picked from a database (Health Canada's list, or a scanned
+    /// Open Food Facts product). A food from the same source already saved is
+    /// used instead, so the library never holds it twice.
     @discardableResult
     func saveDatabaseFood(_ food: Food) -> Food {
         if let source = food.source,

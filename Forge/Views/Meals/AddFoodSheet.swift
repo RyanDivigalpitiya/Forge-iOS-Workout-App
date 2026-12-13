@@ -2,11 +2,12 @@ import SwiftUI
 
 /// Add Food, one sheet that morphs between stages: Database (search saved
 /// foods, listed under History, and Health Canada's Canadian Nutrient File
-/// as you type), New Entry /
+/// as you type), Scan Barcode (`BarcodeScanStage`: saved foods, then Open
+/// Food Facts' Canadian products, offline), New Entry /
 /// Edit Entry (name, serving size, macros in that serving), and Choose Amount
 /// (how much of a food goes in the meal; once it's in, the food card's
-/// serving wheel changes it). A Health Canada food is saved to the library
-/// when it goes into a meal.
+/// serving wheel changes it). A Health Canada food or a scanned product is
+/// saved to the library when it goes into a meal.
 /// Once a food is added the sheet closes (Ryan, 2026-12-13), back to the meal
 /// it went into. (In code the Database stage is still `.history`.)
 struct AddFoodSheet: View {
@@ -19,7 +20,7 @@ struct AddFoodSheet: View {
         case editEntry(MealFood, library: Food?)
     }
 
-    enum Stage: Hashable { case history, newEntry, editEntry, amount }
+    enum Stage: Hashable { case history, scan, newEntry, editEntry, amount }
 
     let mode: Mode
     var onAdd: (MealFood) -> Void = { _ in }
@@ -41,8 +42,12 @@ struct AddFoodSheet: View {
     /// The Health Canada food on Choose Amount, not saved yet: its piece size
     /// and volume form can still be picked. Nil for a saved food.
     @State private var amountEntry: FoodDatabase.Entry?
+    /// The scanned Open Food Facts product on Choose Amount, not saved yet.
+    @State private var amountProduct: BarcodeDatabase.Product?
     @State private var amount: ServingSize
-    @State private var amountReturnsToHistory: Bool
+    /// Where Choose Amount's back button goes (Database, or Scan Barcode);
+    /// nil: no back button, it closes.
+    @State private var amountBack: Stage?
     @State private var width: CGFloat = 0
     /// One macro column's width in New / Edit Entry; its wheel is sized from it.
     @State private var macroColumnWidth: CGFloat = 0
@@ -64,6 +69,9 @@ struct AddFoodSheet: View {
         /// Kept from the food being edited.
         var weights: GramWeights?
         var source: FoodSource?
+        /// The barcode it's saved under: kept when editing, or the scan that
+        /// found nothing (`Barcode.key`).
+        var barcode: String?
         /// A database food's own values for `serving`, unrounded, until a macro
         /// wheel is moved: a new serving rescales them (Health Canada's values in
         /// another serving size) and Save keeps them exact. Nil for the user's
@@ -79,6 +87,7 @@ struct AddFoodSheet: View {
             values = Self.rounded(food.perServing)
             weights = food.weights
             source = food.source
+            barcode = food.barcode
             if let source = food.source, !source.edited { exact = food.perServing }
         }
 
@@ -141,7 +150,7 @@ struct AddFoodSheet: View {
             _entry = State(initialValue: EntryDraft())
             _editReturnsToHistory = State(initialValue: true)
             _amount = State(initialValue: ServingSize(amount: 100, unit: .g))
-            _amountReturnsToHistory = State(initialValue: true)
+            _amountBack = State(initialValue: .history)
         case .editEntry(let item, let library):
             var draft = EntryDraft(food: library ?? Food(id: item.foodId, name: item.name, serving: item.serving,
                                                          perServing: item.perServing, weights: item.weights,
@@ -152,7 +161,7 @@ struct AddFoodSheet: View {
             _entry = State(initialValue: draft)
             _editReturnsToHistory = State(initialValue: false)
             _amount = State(initialValue: item.amount)
-            _amountReturnsToHistory = State(initialValue: false)
+            _amountBack = State(initialValue: nil)
         }
     }
 
@@ -164,7 +173,7 @@ struct AddFoodSheet: View {
     var body: some View {
         VStack(spacing: 12) {
             topBar
-            if isAddMode && stage != .amount {
+            if isAddMode && stage != .amount && stage != .scan {
                 Picker("Add Food", selection: tabBinding) {
                     Text("Database").tag(Stage.history)
                     Text(stage == .editEntry ? "Edit Entry" : "New Entry")
@@ -174,6 +183,7 @@ struct AddFoodSheet: View {
             }
             switch stage {
             case .history: historyStage
+            case .scan: BarcodeScanStage(onOutcome: handleScan)
             case .newEntry, .editEntry: entryStage
             case .amount: amountStage
             }
@@ -203,26 +213,33 @@ struct AddFoodSheet: View {
     private var title: String {
         switch stage {
         case .history, .newEntry: return "Add Food"
+        case .scan: return "Scan Barcode"
         case .editEntry: return "Edit Entry"
         case .amount: return "Choose Amount"
         }
     }
 
-    private var showsBack: Bool {
-        (stage == .editEntry && editReturnsToHistory) || (stage == .amount && amountReturnsToHistory)
+    /// Where the back button goes; nil when there is none (the X closes).
+    private var backTarget: Stage? {
+        switch stage {
+        case .scan: return .history
+        case .editEntry: return editReturnsToHistory ? .history : nil
+        case .amount: return amountBack
+        case .history, .newEntry: return nil
+        }
     }
 
     private var topBar: some View {
         HStack(spacing: 0) {
             Group {
-                if showsBack {
-                    Button { go(.history) } label: {
+                if let backTarget {
+                    Button { go(backTarget) } label: {
                         Image(systemName: "arrow.left.circle.fill")
                             .font(.system(size: 28))
                             .foregroundStyle(settings.fgColor)
                             .frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel("Back to Database")
+                    .accessibilityLabel(backTarget == .scan ? "Back to Scan Barcode" : "Back to Database")
                 } else {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
@@ -283,20 +300,32 @@ struct AddFoodSheet: View {
             }
         }()
         return VStack(spacing: 12) {
-            TextField("", text: $query, prompt: Text("Search Food").foregroundColor(MealStyle.tertiary))
-                .font(.system(size: Self.bigFieldSize, weight: .bold))
-                .foregroundStyle(settings.fgColor)
-                .multilineTextAlignment(.center)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .submitLabel(.search)
-                .focused($focusedField, equals: .search)
-                .accessibilityLabel("Search foods")
-                // No fill or border: this is room around the text, not a box.
-                .padding(.vertical, Self.bigFieldMargin)
+            HStack(spacing: 0) {
+                // Balances the scan button, so the typed text stays centred.
+                Color.clear.frame(width: 44, height: 44)
+                TextField("", text: $query, prompt: Text("Search Food").foregroundColor(MealStyle.tertiary))
+                    .font(.system(size: Self.bigFieldSize, weight: .bold))
+                    .foregroundStyle(settings.fgColor)
+                    .multilineTextAlignment(.center)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
+                    .focused($focusedField, equals: .search)
+                    .accessibilityLabel("Search foods")
+                    // No fill or border: this is room around the text, not a box.
+                    .padding(.vertical, Self.bigFieldMargin)
+                Button { go(.scan) } label: {
+                    Image(systemName: "barcode.viewfinder")
+                        .font(.system(size: 26, weight: .semibold))
+                        .foregroundStyle(settings.fgColor)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Scan Barcode")
+            }
             if typed.isEmpty && mealPlan.library.isEmpty {
                 MealEmptyState(title: "Search for a food",
-                               message: "Type to search Health Canada's Canadian Nutrient File, or make your own in New Entry. Foods you add are kept here under History.",
+                               message: "Type to search Health Canada's Canadian Nutrient File, scan a package\u{2019}s barcode, or make your own in New Entry. Foods you add are kept here under History.",
                                buttonTitle: "New Entry",
                                action: { startNewEntry(named: "") }) {
                     Image(systemName: "magnifyingglass")
@@ -468,7 +497,7 @@ struct AddFoodSheet: View {
                         .background(MealStyle.track, in: Capsule())
                 }
                 .accessibilityLabel("Edit \(food.name)")
-                Button { openAmount(food, returnsToHistory: true) } label: {
+                Button { openAmount(food, back: .history) } label: {
                     Label("Add", systemImage: "plus.circle.fill")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(settings.fgColor)
@@ -484,7 +513,7 @@ struct AddFoodSheet: View {
         // The whole card adds it; Edit keeps its own button (a child button
         // wins the tap over this gesture).
         .contentShape(RoundedRectangle(cornerRadius: MealStyle.cardRadius, style: .continuous))
-        .onTapGesture { openAmount(food, returnsToHistory: true) }
+        .onTapGesture { openAmount(food, back: .history) }
         .contextMenu {
             Button(role: .destructive) {
                 mealPlan.deleteFood(id: food.id)
@@ -555,6 +584,13 @@ struct AddFoodSheet: View {
                             entry.name = String(newValue.prefix(Validation.maxFoodNameLength))
                         }
                     }
+                if let barcode = entry.barcode {
+                    Label("Barcode \(Barcode.display(barcode))" + (stage == .newEntry ? ": scanning it again finds this food" : ""),
+                          systemImage: "barcode")
+                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(MealStyle.secondary)
+                        .multilineTextAlignment(.center)
+                }
 
                 VStack(spacing: 10) {
                     HStack(spacing: 10) {
@@ -593,8 +629,7 @@ struct AddFoodSheet: View {
                 VStack(spacing: 2) {
                     Text("Calories and macros in \(entry.serving.display)")
                     if let source = entry.savedSource {
-                        Text(source.edited ? "Changed from \(source.publisher)\u{2019}s values"
-                                           : "\(source.publisher)\u{2019}s values (Canadian Nutrient File)")
+                        Text(source.valuesNote)
                     }
                 }
                 .font(.system(size: 13))
@@ -659,8 +694,9 @@ struct AddFoodSheet: View {
         focusedField = nil
         switch stage {
         case .newEntry:
-            let food = mealPlan.createFood(name: name, serving: entry.serving, perServing: entry.macros)
-            openAmount(food, returnsToHistory: true)
+            let food = mealPlan.createFood(name: name, serving: entry.serving, perServing: entry.macros,
+                                           barcode: entry.barcode)
+            openAmount(food, back: .history)
         case .editEntry:
             if let id = entry.foodId, var food = mealPlan.food(id: id) {
                 food.name = name
@@ -676,18 +712,19 @@ struct AddFoodSheet: View {
             }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             if editReturnsToHistory { go(.history) } else { dismiss() }
-        case .history, .amount:
+        case .history, .scan, .amount:
             break
         }
     }
 
     // MARK: - Choose Amount
 
-    private func openAmount(_ food: Food, returnsToHistory: Bool) {
+    private func openAmount(_ food: Food, back: Stage) {
         amountEntry = nil
+        amountProduct = nil
         amountFood = food
         amount = food.startingAmount
-        amountReturnsToHistory = returnsToHistory
+        amountBack = back
         go(.amount)
     }
 
@@ -695,10 +732,36 @@ struct AddFoodSheet: View {
     private func openAmount(_ entry: FoodDatabase.Entry) {
         let food = FoodDatabase.food(from: entry)
         amountEntry = entry
+        amountProduct = nil
         amountFood = food
         amount = food.startingAmount
-        amountReturnsToHistory = true
+        amountBack = .history
         go(.amount)
+    }
+
+    /// What Scan Barcode found: a saved food or a product goes to Choose
+    /// Amount (back returns to the camera); nothing usable goes to New Entry
+    /// under the barcode.
+    private func handleScan(_ outcome: BarcodeScanStage.Outcome) {
+        switch outcome {
+        case .saved(let food):
+            openAmount(food, back: .scan)
+        case .product(let product, let food):
+            // Saved to the library only when it goes into the meal.
+            amountEntry = nil
+            amountProduct = product
+            amountFood = food
+            amount = food.startingAmount
+            amountBack = .scan
+            go(.amount)
+        case .newEntry(let name, let barcode):
+            var draft = EntryDraft()
+            draft.name = String(name.prefix(Validation.maxFoodNameLength))
+            draft.barcode = barcode
+            entry = draft
+            editReturnsToHistory = true
+            go(.newEntry)
+        }
     }
 
     @ViewBuilder
@@ -714,7 +777,7 @@ struct AddFoodSheet: View {
                         .lineLimit(3)
                         .minimumScaleFactor(0.8)
                     Text((food.source.map { "\($0.label) \u{00B7} " } ?? "")
-                         + (amountEntry == nil ? "Saved as \(food.serving.display): " : "Per \(food.serving.display): ")
+                         + amountServingIntro(food)
                          + MacroKind.allCases.map { kind in
                         kind == .calories ? "\(kind.format(food.perServing[kind])) cal"
                                           : "\(kind.format(food.perServing[kind])) \(kind.title.prefix(1))"
@@ -741,6 +804,9 @@ struct AddFoodSheet: View {
                 }
                 measureRow(food)
                 macroTiles(preview, valueSize: 20)
+                if let product = amountProduct, !product.issues.isEmpty {
+                    issuesNote(product.issues)
+                }
                 Button(action: confirmAmount) {
                     Label("Add to Meal", systemImage: "plus")
                         .font(.system(size: 17, weight: .bold))
@@ -752,8 +818,40 @@ struct AddFoodSheet: View {
                 .disabled(amount.amount <= 0)
                 .padding(.top, 4)
                 Spacer(minLength: 0)
+                if food.source?.database == .openFoodFacts {
+                    // ODbL: the notice wherever its data is used.
+                    Text(BarcodeDatabase.attribution)
+                        .font(.system(size: 11))
+                        .foregroundStyle(MealStyle.tertiary)
+                        .multilineTextAlignment(.center)
+                }
             }
         }
+    }
+
+    /// "Per 100 g: " for a database food, "Per 2 slices (79 g): " for a
+    /// scanned product (the label's serving), "Saved as 1 cup: " for a saved one.
+    private func amountServingIntro(_ food: Food) -> String {
+        if let product = amountProduct { return "Per \(product.servingText): " }
+        if amountEntry != nil { return "Per \(food.serving.display): " }
+        return "Saved as \(food.serving.display): "
+    }
+
+    /// Open Food Facts' data problems, said rather than hidden or fixed.
+    private func issuesNote(_ issues: [BarcodeDatabase.Issue]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("Check these numbers against the label", systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(MealStyle.offTargetRed)
+            ForEach(issues, id: \.self) { issue in
+                Text(issue.message)
+                    .font(.system(size: 13))
+                    .foregroundStyle(MealStyle.titleGrey)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .mealCard(padding: 12, fill: MealStyle.raised)
+        .accessibilityElement(children: .combine)
     }
 
     /// What one piece or one cup of the food weighs ("1 piece = 1 large egg,
@@ -830,9 +928,10 @@ struct AddFoodSheet: View {
 
     private func confirmAmount() {
         guard var food = amountFood, amount.amount > 0 else { return }
-        if amountEntry != nil {
+        if amountEntry != nil || amountProduct != nil {
             food = mealPlan.saveDatabaseFood(food)
             amountEntry = nil
+            amountProduct = nil
         }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         onAdd(MealFood(food: food, amount: amount))

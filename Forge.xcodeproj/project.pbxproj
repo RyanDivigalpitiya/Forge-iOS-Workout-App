@@ -41,6 +41,8 @@
 		FCB0DE000000000000C00007 /* MealTargetsCalculator.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000C00008 /* MealTargetsCalculator.swift */; };
 		FCB0DE000000000000C00009 /* MealPlanViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000C0000A /* MealPlanViewModel.swift */; };
 		FCB0DE000000000000C0000B /* FoodDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000C0000C /* FoodDatabase.swift */; };
+		FCB0DE000000000000C0000D /* Barcode.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000C0000E /* Barcode.swift */; };
+		FCB0DE000000000000C0000F /* BarcodeDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000C00010 /* BarcodeDatabase.swift */; };
 		FCB0DE000000000000BA0001 /* BodyWeightEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000BA0002 /* BodyWeightEntry.swift */; };
 		FCB0DE000000000000BA0003 /* BodyWeightViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000BA0004 /* BodyWeightViewModel.swift */; };
 		FCB0DE000000000000BA0005 /* WeightUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000BA0006 /* WeightUnit.swift */; };
@@ -137,6 +139,8 @@
 		FCB0DE000000000000C00008 /* MealTargetsCalculator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealTargetsCalculator.swift; sourceTree = "<group>"; };
 		FCB0DE000000000000C0000A /* MealPlanViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealPlanViewModel.swift; sourceTree = "<group>"; };
 		FCB0DE000000000000C0000C /* FoodDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodDatabase.swift; sourceTree = "<group>"; };
+		FCB0DE000000000000C0000E /* Barcode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Barcode.swift; sourceTree = "<group>"; };
+		FCB0DE000000000000C00010 /* BarcodeDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BarcodeDatabase.swift; sourceTree = "<group>"; };
 		FCB0DE000000000000BA0002 /* BodyWeightEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyWeightEntry.swift; sourceTree = "<group>"; };
 		FCB0DE000000000000BA0004 /* BodyWeightViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyWeightViewModel.swift; sourceTree = "<group>"; };
 		FCB0DE000000000000BA0006 /* WeightUnit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeightUnit.swift; sourceTree = "<group>"; };
@@ -272,6 +276,7 @@
 				FCB0DE000000000000C00008 /* MealTargetsCalculator.swift */,
 				FCB0DE000000000000C0000A /* MealPlanViewModel.swift */,
 				FCB0DE000000000000C0000C /* FoodDatabase.swift */,
+				FCB0DE000000000000C00010 /* BarcodeDatabase.swift */,
 				F1F8508F2A493E460093EE01 /* TestingViewModel.playground */,
 			);
 			path = "View Model";
@@ -292,6 +297,7 @@
 				FCB0DE000000000000C00002 /* Macros.swift */,
 				FCB0DE000000000000C00004 /* MealTargets.swift */,
 				FCB0DE000000000000C00006 /* MealPlan.swift */,
+				FCB0DE000000000000C0000E /* Barcode.swift */,
 				F1F8508A2A4936250093EE01 /* TestingDataModel.playground */,
 			);
 			path = "Data Model";
@@ -537,6 +543,8 @@
 				FCB0DE000000000000C00007 /* MealTargetsCalculator.swift in Sources */,
 				FCB0DE000000000000C00009 /* MealPlanViewModel.swift in Sources */,
 				FCB0DE000000000000C0000B /* FoodDatabase.swift in Sources */,
+				FCB0DE000000000000C0000D /* Barcode.swift in Sources */,
+				FCB0DE000000000000C0000F /* BarcodeDatabase.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -895,6 +903,7 @@
 				INFOPLIST_FILE = Forge/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Forge;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Forge uses the camera to scan the barcode on a food package.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Forge reads workout data to display your fitness history.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Forge saves your completed workouts to Apple Health.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
@@ -946,6 +955,7 @@
 				INFOPLIST_FILE = Forge/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Forge;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Forge uses the camera to scan the barcode on a food package.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Forge reads workout data to display your fitness history.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Forge saves your completed workouts to Apple Health.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;

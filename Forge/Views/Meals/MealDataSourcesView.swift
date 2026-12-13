@@ -1,10 +1,13 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Settings → Sources: where Meal Plans' numbers come from. Health Canada's
-/// licence asks for this credit and a link to the licence; the calorie
-/// formula is cited so the targets can be checked.
+/// licence asks for this credit and a link to the licence; Open Food Facts'
+/// (the ODbL) for its notice, links, and the bundled product list itself on
+/// offer; the calorie formula is cited so the targets can be checked.
 struct MealDataSourcesView: View {
     @EnvironmentObject var settings: GlobalSettings
+    @ObservedObject private var barcodes = BarcodeDatabase.shared
 
     private static let mifflinURL = URL(string: "https://doi.org/10.1093/ajcn/51.2.241")!
 
@@ -33,6 +36,33 @@ struct MealDataSourcesView: View {
 
             Section {
                 VStack(alignment: .leading, spacing: 6) {
+                    Text("Open Food Facts, products sold in Canada")
+                        .fontWeight(.bold)
+                    Text(BarcodeDatabase.attribution)
+                }
+                .foregroundColor(.white)
+                .listRowBackground(GlobalSettings.shared.bgColor)
+                Link("Open Food Facts", destination: BarcodeDatabase.siteURL)
+                    .foregroundColor(settings.fgColor)
+                    .listRowBackground(GlobalSettings.shared.bgColor)
+                Link("Open Database License (ODbL)", destination: BarcodeDatabase.licenceURL)
+                    .foregroundColor(settings.fgColor)
+                    .listRowBackground(GlobalSettings.shared.bgColor)
+                ShareLink(item: BundledProductList(),
+                          preview: SharePreview("Open Food Facts \u{2013} products sold in Canada")) {
+                    Label("Share the Product List", systemImage: "square.and.arrow.up")
+                }
+                .foregroundColor(settings.fgColor)
+                .listRowBackground(GlobalSettings.shared.bgColor)
+            } header: {
+                Text("Packaged Foods")
+            } footer: {
+                Text(packagedFootnote)
+                    .foregroundColor(GlobalSettings.shared.editorDarkGray)
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
                     Text("Daily calories use the Mifflin\u{2013}St Jeor equation (the version for men, with age 30 and an activity factor of 1.55), then add or take away 500 calories a day for each pound a week of your goal, never going below 1,500.")
                     Text("Mifflin MD, St Jeor ST, Hill LA, Scott BJ, Daugherty SA, Koh YO. A new predictive equation for resting energy expenditure in healthy individuals. Am J Clin Nutr. 1990;51(2):241\u{2013}247.")
                         .font(.footnote)
@@ -54,5 +84,30 @@ struct MealDataSourcesView: View {
         .background(.black)
         .navigationTitle("Sources")
         .navigationBarTitleTextColor(settings.fgColor)
+        .onAppear { barcodes.loadIfNeeded() }
+    }
+
+    private var packagedFootnote: String {
+        let list: String
+        switch barcodes.state {
+        case .loaded(let index):
+            list = "a copy of Open Food Facts\u{2019} \(index.count.formatted()) products sold in Canada, as exported on \(BarcodeScanStage.exportDateText(index.exportDate)),"
+        case .failed(let message):
+            list = "a copy of Open Food Facts\u{2019} products sold in Canada (\(message))"
+        case .notLoaded, .loading:
+            list = "a copy of Open Food Facts\u{2019} products sold in Canada"
+        }
+        return "Scan Barcode looks up \(list) kept on this phone, so nothing you scan leaves it; it updates with the app. Its contributors are volunteers: check a product\u{2019}s numbers against its label. The list is shared under the same licence, and Share sends the copy this phone has. Forge isn\u{2019}t affiliated with or endorsed by Open Food Facts."
+    }
+}
+
+/// The bundled Open Food Facts list as a file, so it can be shared as the
+/// ODbL asks of a database made from theirs.
+private struct BundledProductList: Transferable {
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .utf8TabSeparatedText) { _ in
+            try BarcodeDatabase.bundledFile()
+        }
+        .suggestedFileName("open-food-facts-canada.tsv")
     }
 }

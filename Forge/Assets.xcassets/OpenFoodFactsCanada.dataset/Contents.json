@@ -1,0 +1,13 @@
+{
+  "data" : [
+    {
+      "filename" : "off-canada.tsv",
+      "idiom" : "universal",
+      "universal-type-identifier" : "public.utf8-tab-separated-values-text"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}
