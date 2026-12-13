@@ -5,12 +5,14 @@ import SwiftUI
 /// status colour, so a card shows what it adds to a column that is off), and
 /// its serving: an amount wheel with a + / − stepper beside it, and the unit
 /// as a menu when the food's unit converts to others. The macros follow the
-/// amount.
+/// amount. Read-only (`isEditable` false, the meal's View): the serving as
+/// text, no pencil, wheel or stepper.
 struct FoodCardView: View {
     @Binding var food: MealFood
     /// The meal's status per macro (index = `MacroKind.rawValue`).
     let mealStatus: [MealTargetsCalculator.Status]
     let onEdit: () -> Void
+    var isEditable = true
 
     @EnvironmentObject var settings: GlobalSettings
 
@@ -23,14 +25,16 @@ struct FoodCardView: View {
                     .lineLimit(2)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button(action: onEdit) {
-                    Image(systemName: "pencil.circle.fill")
-                        .font(.system(size: 26))
-                        .foregroundStyle(MealStyle.tertiary)
-                        .frame(width: 32, height: 32)
+                if isEditable {
+                    Button(action: onEdit) {
+                        Image(systemName: "pencil.circle.fill")
+                            .font(.system(size: 26))
+                            .foregroundStyle(MealStyle.tertiary)
+                            .frame(width: 32, height: 32)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Edit \(food.name)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Edit \(food.name)")
             }
             HStack(alignment: .top, spacing: 8) {
                 ForEach(MacroKind.allCases) { kind in
@@ -38,7 +42,11 @@ struct FoodCardView: View {
                 }
             }
             Rectangle().fill(MealStyle.faint).frame(height: 1)
-            serving
+            if isEditable {
+                serving
+            } else {
+                servingText
+            }
         }
         .mealCard(padding: 14)
     }
@@ -63,6 +71,24 @@ struct FoodCardView: View {
     }
 
     // MARK: - serving
+
+    /// View: how much of it, as text.
+    private var servingText: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("SERVING")
+                .font(.system(size: 14, weight: .heavy))
+                .kerning(0.6)
+                .foregroundStyle(.white)
+            Spacer(minLength: 8)
+            Text(food.amount.display)
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Serving, \(food.amount.display)")
+    }
 
     private var options: [Double] { food.amount.unit.wheelOptions(including: food.amount.amount) }
     private var index: Int? { options.firstIndex(of: food.amount.amount) }

@@ -4,8 +4,14 @@ import SwiftUI
 /// (Re-Use a Meal → Preview), shown against a slot's targets. Fixed header:
 /// the meal's name, its targets over their status chips, and the Meal Total
 /// card (the gap per macro, then the total). Below it the food cards
-/// scroll, each set by its serving. Cancel discards the draft; Save writes
-/// it. In a slot, Save for Re-Use also keeps a copy in the saved meals.
+/// scroll, each set by its serving. Save writes the draft; Cancel throws it
+/// away, asking first when something changed. In a slot, Save for Re-Use
+/// also keeps a copy in the saved meals.
+///
+/// A planned meal can open in View (Meal Plans → a meal → View, Ryan
+/// 2026-12-13): read-only, each food's serving and macros only, with Close
+/// and Edit. Edit switches to the editor; Save and Cancel then come back to
+/// View instead of closing.
 struct MealEditorView: View {
 
     /// The slot whose targets the meal is measured against (and, editing a
@@ -13,6 +19,8 @@ struct MealEditorView: View {
     let slot: Int
     /// True editing a saved meal (Preview): Save updates the saved meal.
     let editsSavedMeal: Bool
+    /// Opened in View: Save and Cancel return there rather than closing.
+    let opensInView: Bool
 
     @EnvironmentObject var mealPlan: MealPlanViewModel
     @EnvironmentObject var bodyWeight: BodyWeightViewModel
@@ -22,6 +30,11 @@ struct MealEditorView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @State private var draft: Meal
+    /// The meal as it stood when editing began; Cancel asks before leaving
+    /// a draft that differs from it.
+    @State private var original: Meal
+    @State private var isViewing: Bool
+    @State private var showDiscard = false
     @State private var isEditingList = false
     @State private var sheet: SheetRoute?
     @State private var targetsActive = false
@@ -44,18 +57,26 @@ struct MealEditorView: View {
         }
     }
 
-    /// Editing meal slot `slot` (nil meal: nothing planned there yet).
-    init(slot: Int, meal: Meal?) {
+    /// Meal slot `slot` (nil meal: nothing planned there yet), in View when
+    /// `startsInView` and there is a meal to view, else in the editor.
+    init(slot: Int, meal: Meal?, startsInView: Bool = false) {
         self.slot = slot
         self.editsSavedMeal = false
+        let viewing = startsInView && meal != nil
+        self.opensInView = viewing
         _draft = State(initialValue: meal ?? Meal())
+        _original = State(initialValue: meal ?? Meal())
+        _isViewing = State(initialValue: viewing)
     }
 
     /// Previewing (and editing) a saved meal against slot `slot`'s targets.
     init(savedMeal: Meal, against slot: Int) {
         self.slot = slot
         self.editsSavedMeal = true
+        self.opensInView = false
         _draft = State(initialValue: savedMeal)
+        _original = State(initialValue: savedMeal)
+        _isViewing = State(initialValue: false)
     }
 
     /// System toolbars (side column, or horizontal on the open Duo) instead
@@ -108,6 +129,12 @@ struct MealEditorView: View {
         } message: { _ in
             Text("The saved one has different foods or amounts. Replace it with this meal, or keep both?")
         }
+        .alert("Discard changes?", isPresented: $showDiscard) {
+            Button("Discard Changes", role: .destructive) { discardChanges() }
+            Button("Keep Editing", role: .cancel) {}
+        } message: {
+            Text(opensInView ? "The meal goes back to how it was." : "Nothing you changed here will be saved.")
+        }
     }
 
     // MARK: - layout
@@ -156,19 +183,30 @@ struct MealEditorView: View {
                 .padding(12)
                 .background(settings.fgColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            TextField("", text: $draft.name, prompt: Text("Enter Meal Name").foregroundColor(MealStyle.tertiary))
-                .font(.system(size: isSplit ? 28 : 30, weight: .bold))
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
-                .autocapitalization(.words)
-                .submitLabel(.done)
-                .focused($nameFocused)
-                .accessibilityLabel("Meal \(slot + 1) name")
-                .onChange(of: draft.name) { _, newValue in
-                    if newValue.count > Validation.maxNameLength {
-                        draft.name = String(newValue.prefix(Validation.maxNameLength))
+            if isViewing {
+                Text(draft.name.isEmpty ? "Meal \(slot + 1)" : draft.name)
+                    .font(.system(size: isSplit ? 28 : 30, weight: .bold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityAddTraits(.isHeader)
+            } else {
+                TextField("", text: $draft.name, prompt: Text("Enter Meal Name").foregroundColor(MealStyle.tertiary))
+                    .font(.system(size: isSplit ? 28 : 30, weight: .bold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .autocapitalization(.words)
+                    .submitLabel(.done)
+                    .focused($nameFocused)
+                    .accessibilityLabel("Meal \(slot + 1) name")
+                    .onChange(of: draft.name) { _, newValue in
+                        if newValue.count > Validation.maxNameLength {
+                            draft.name = String(newValue.prefix(Validation.maxNameLength))
+                        }
                     }
-                }
+            }
             HStack(spacing: 8) {
                 Color.clear.frame(width: 32, height: 32)
                 // The slot number lives here, not in a caption of its own:
@@ -180,9 +218,9 @@ struct MealEditorView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity)
-                if editsSavedMeal {
-                    // Previewing a saved meal is about the meal; changing the
-                    // day's targets from here would be a detour.
+                if editsSavedMeal || isViewing {
+                    // Previewing a saved meal is about the meal, and View
+                    // changes nothing; the day's targets would be a detour.
                     Color.clear.frame(width: 32, height: 32)
                 } else {
                     Button {
@@ -270,9 +308,10 @@ struct MealEditorView: View {
         if draft.foods.isEmpty {
             ScrollView {
                 MealEmptyState(title: "No food yet",
-                               message: "Add a saved food or make a new one. Its macros count toward this meal's targets above.",
-                               buttonTitle: usesSystemBars ? "Add Food" : nil,
-                               action: usesSystemBars ? { openAddFood() } : nil) {
+                               message: isViewing ? "Tap Edit to add food to this meal."
+                                                  : "Add a saved food or make a new one. Its macros count toward this meal's targets above.",
+                               buttonTitle: usesSystemBars && !isViewing ? "Add Food" : nil,
+                               action: usesSystemBars && !isViewing ? { openAddFood() } : nil) {
                     Image(systemName: "fork.knife")
                         .font(.system(size: 38))
                         .foregroundStyle(MealStyle.tertiary)
@@ -314,7 +353,19 @@ struct MealEditorView: View {
                                          count: isTwoColumn ? 2 : 1), spacing: 14) {
                     ForEach($draft.foods) { $food in
                         FoodCardView(food: $food, mealStatus: status,
-                                     onEdit: { openEdit(food) })
+                                     onEdit: { openEdit(food) }, isEditable: !isViewing)
+                            // Hold to remove, as Meal Plans holds to clear a
+                            // meal (Ryan, 2026-12-13). No alert: this is the
+                            // draft, and Cancel brings it back. Not in View.
+                            .contentShape(.contextMenuPreview,
+                                          RoundedRectangle(cornerRadius: MealStyle.cardRadius, style: .continuous))
+                            .contextMenu {
+                                if !isViewing {
+                                    Button(role: .destructive) { remove(food) } label: {
+                                        Label("Remove from Meal", systemImage: "trash")
+                                    }
+                                }
+                            }
                     }
                 }
                 .padding(edge)
@@ -324,9 +375,47 @@ struct MealEditorView: View {
         }
     }
 
-    /// The drawn footer on iPhones: Add Food and Save for Re-Use, then
-    /// Cancel / Save / Edit.
+    /// The drawn footer on iPhones: in View, Close and Edit; editing, Add
+    /// Food and Save for Re-Use, then Cancel / Save / Edit.
+    @ViewBuilder
     private var footer: some View {
+        if isViewing {
+            viewFooter
+        } else {
+            editFooter
+        }
+    }
+
+    private var viewFooter: some View {
+        HStack {
+            Button { dismiss() } label: {
+                HStack(spacing: 6) {
+                    Text("Close")
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(settings.fgColor)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            Button(action: startEditing) {
+                Label("Edit", systemImage: "pencil")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 92, height: 42)
+                    .background(settings.fgColor, in: Capsule())
+            }
+            .frame(maxWidth: .infinity)
+            // Keeps Edit centred, as Save is in the editor's footer.
+            Color.clear.frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .frame(height: 64)
+        .background(MealStyle.sheet.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Rectangle().fill(MealStyle.track).frame(height: 0.5) }
+    }
+
+    private var editFooter: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Button(action: openAddFood) {
@@ -359,7 +448,7 @@ struct MealEditorView: View {
             .buttonStyle(.plain)
             Rectangle().fill(MealStyle.track).frame(height: 0.5).padding(.horizontal, 24)
             HStack {
-                Button { dismiss() } label: {
+                Button(action: attemptCancel) {
                     HStack(spacing: 6) {
                         Text("Cancel")
                         Image(systemName: "xmark.circle.fill")
@@ -399,9 +488,23 @@ struct MealEditorView: View {
 
     @ToolbarContentBuilder
     private var systemToolbar: some ToolbarContent {
-        if usesSystemBars {
+        if usesSystemBars && isViewing {
             ToolbarItem(placement: .cancellationAction) {
                 Button { dismiss() } label: {
+                    Label("Close", systemImage: "xmark")
+                }
+                .tint(settings.fgColor)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(action: startEditing) {
+                    Label("Edit", systemImage: "pencil")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(settings.fgColor)
+            }
+        } else if usesSystemBars {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(action: attemptCancel) {
                     Label("Cancel", systemImage: "xmark")
                 }
                 .tint(settings.fgColor)
@@ -453,10 +556,15 @@ struct MealEditorView: View {
         }
     }
 
-    /// A saved food changed: the draft's copies follow (saved meals already did).
+    /// A saved food changed: the draft's copies follow (saved meals already
+    /// did), and so does the starting point, so the library edit alone
+    /// doesn't count as a change to discard.
     private func applyLibraryEdit(_ food: Food) {
         for i in draft.foods.indices where draft.foods[i].foodId == food.id {
             draft.foods[i].refresh(from: food)
+        }
+        for i in original.foods.indices where original.foods[i].foodId == food.id {
+            original.foods[i].refresh(from: food)
         }
     }
 
@@ -470,6 +578,11 @@ struct MealEditorView: View {
     private func openEdit(_ food: MealFood) {
         nameFocused = false
         sheet = .editFood(food)
+    }
+
+    private func remove(_ food: MealFood) {
+        nameFocused = false
+        withAnimation { draft.foods.removeAll { $0.id == food.id } }
     }
 
     private func toggleEditing() {
@@ -490,7 +603,46 @@ struct MealEditorView: View {
             mealPlan.saveMeal(draft, at: slot)
         }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        dismiss()
+        // Opened in View: back to it, showing what was saved (a meal saved
+        // with no name and no food is nothing planned: then close).
+        if opensInView, !editsSavedMeal, let saved = mealPlan.meal(at: slot) {
+            isEditingList = false
+            withAnimation(.easeInOut(duration: 0.25)) {
+                draft = saved
+                original = saved
+                isViewing = true
+            }
+        } else {
+            dismiss()
+        }
+    }
+
+    // MARK: - View / Edit, Cancel
+
+    private func startEditing() {
+        withAnimation(.easeInOut(duration: 0.25)) { isViewing = false }
+    }
+
+    private func attemptCancel() {
+        nameFocused = false
+        if draft != original {
+            showDiscard = true
+        } else {
+            discardChanges()
+        }
+    }
+
+    /// Cancel: back to View as it was, or close.
+    private func discardChanges() {
+        isEditingList = false
+        if opensInView {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                draft = original
+                isViewing = true
+            }
+        } else {
+            dismiss()
+        }
     }
 
     // MARK: - save for re-use
