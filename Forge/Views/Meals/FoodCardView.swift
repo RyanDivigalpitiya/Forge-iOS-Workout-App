@@ -20,7 +20,7 @@ struct FoodCardView: View {
                 Text(food.name)
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(settings.fgColor)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button(action: onEdit) {
@@ -96,14 +96,15 @@ struct FoodCardView: View {
         }
     }
 
-    /// The food's unit; a menu of the units it converts to, when there are any.
+    /// The food's unit; a menu of the units it converts to, when there are any
+    /// (a Health Canada food converts across weight, volume and pieces).
     @ViewBuilder
     private var unitMenu: some View {
-        let units = food.amount.unit.compatibleUnits
+        let units = food.units
         if units.count > 1 {
             Menu {
                 Picker("Unit", selection: Binding(get: { food.amount.unit },
-                                                  set: { food.amount = food.amount.converted(to: $0) })) {
+                                                  set: { food.amount = food.amount.converted(to: $0, weights: food.weights) })) {
                     ForEach(units) { Text($0.rawValue).tag($0) }
                 }
             } label: {

@@ -1,9 +1,11 @@
 import SwiftUI
 
 /// Add Food, one sheet that morphs between stages: History (search saved
-/// foods), New Entry / Edit Entry (name, serving size, macros in that
-/// serving), and Choose Amount (how much of a food goes in the meal; once
-/// it's in, the food card's serving wheel changes it).
+/// foods, and Health Canada's Canadian Nutrient File as you type), New Entry /
+/// Edit Entry (name, serving size, macros in that serving), and Choose Amount
+/// (how much of a food goes in the meal; once it's in, the food card's
+/// serving wheel changes it). A Health Canada food is saved to the library
+/// when it goes into a meal.
 /// After a food is added the sheet returns to History, so several foods can
 /// go in without reopening it.
 struct AddFoodSheet: View {
@@ -26,6 +28,7 @@ struct AddFoodSheet: View {
     @EnvironmentObject var mealPlan: MealPlanViewModel
     @EnvironmentObject var settings: GlobalSettings
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var database = FoodDatabase.shared
 
     @State private var stage: Stage
     @State private var detent: PresentationDetent
@@ -35,6 +38,9 @@ struct AddFoodSheet: View {
     /// Edit Entry opened from History goes back there; from a food card it closes.
     @State private var editReturnsToHistory: Bool
     @State private var amountFood: Food?
+    /// The Health Canada food on Choose Amount, not saved yet: its piece size
+    /// and volume form can still be picked. Nil for a saved food.
+    @State private var amountEntry: FoodDatabase.Entry?
     @State private var amount: ServingSize
     @State private var amountReturnsToHistory: Bool
     @State private var width: CGFloat = 0
@@ -53,6 +59,14 @@ struct AddFoodSheet: View {
         var serving = ServingSize(amount: 100, unit: .g)
         /// Calories, then grams of protein, carbs, fat.
         var values = [0, 0, 0, 0]
+        /// Kept from the food being edited.
+        var weights: GramWeights?
+        var source: FoodSource?
+        /// A database food's own values for `serving`, unrounded, until a macro
+        /// wheel is moved: a new serving rescales them (Health Canada's values in
+        /// another serving size) and Save keeps them exact. Nil for the user's
+        /// own numbers.
+        var exact: Macros?
 
         init() {}
 
@@ -60,12 +74,48 @@ struct AddFoodSheet: View {
             foodId = food.id
             name = food.name
             serving = food.serving
-            values = MacroKind.allCases.map { Int(food.perServing[$0].rounded()) }
+            values = Self.rounded(food.perServing)
+            weights = food.weights
+            source = food.source
+            if let source = food.source, !source.edited { exact = food.perServing }
         }
 
         var macros: Macros {
             Macros(calories: Double(values[0]), protein: Double(values[1]),
                    carbs: Double(values[2]), fat: Double(values[3]))
+        }
+
+        static func rounded(_ macros: Macros) -> [Int] {
+            MacroKind.allCases.map { Int(macros[$0].rounded()) }
+        }
+
+        /// Moves the serving to `new`. A database food's untouched values
+        /// follow it when the two convert; otherwise they become the user's.
+        mutating func setServing(_ new: ServingSize) {
+            if let current = exact {
+                if let same = serving.unit.convert(serving.amount, to: new.unit, weights: weights), same > 0 {
+                    let scaled = current * (new.amount / same)
+                    exact = scaled
+                    values = Self.rounded(scaled)
+                } else {
+                    exact = nil
+                }
+            }
+            serving = new
+        }
+
+        /// A macro wheel moved: the values are the user's from now on.
+        mutating func valuesChanged() {
+            if let current = exact, values != Self.rounded(current) { exact = nil }
+        }
+
+        var savedMacros: Macros { exact ?? macros }
+
+        /// The source, marked edited once its values were changed by hand.
+        var savedSource: FoodSource? {
+            guard var source else { return nil }
+            if exact == nil { source.edited = true }
+            return source
         }
     }
 
@@ -89,7 +139,8 @@ struct AddFoodSheet: View {
             _amountReturnsToHistory = State(initialValue: true)
         case .editEntry(let item, let library):
             var draft = EntryDraft(food: library ?? Food(id: item.foodId, name: item.name, serving: item.serving,
-                                                         perServing: item.perServing))
+                                                         perServing: item.perServing, weights: item.weights,
+                                                         source: item.source))
             if library == nil { draft.copy = item; draft.foodId = nil }
             _stage = State(initialValue: .editEntry)
             _detent = State(initialValue: .large)
@@ -132,6 +183,7 @@ struct AddFoodSheet: View {
         .forgeSheetSpansSideColumn()
         .presentationDetents([Self.amountDetent, .large], selection: $detent)
         .presentationDragIndicator(.hidden)
+        .onAppear { if isAddMode { database.loadIfNeeded() } }
     }
 
     // MARK: - chrome
@@ -207,7 +259,17 @@ struct AddFoodSheet: View {
     // MARK: - History
 
     private var historyStage: some View {
-        let results = mealPlan.search(query)
+        let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let saved = mealPlan.search(query)
+        let found = database.search(typed, excluding: mealPlan.savedCodes(from: .canadianNutrientFile))
+        // FoodDatabase.search needs 2+ characters.
+        let searchesDatabase = FoodDatabase.words(typed).joined().count >= 2
+        let databaseSettled: Bool = {
+            switch database.state {
+            case .loaded, .failed: return true
+            case .notLoaded, .loading: return false
+            }
+        }()
         return VStack(spacing: 12) {
             TextField("", text: $query, prompt: Text("Search Food").foregroundColor(MealStyle.tertiary))
                 .font(.system(size: 22, weight: .bold))
@@ -217,21 +279,20 @@ struct AddFoodSheet: View {
                 .textInputAutocapitalization(.never)
                 .submitLabel(.search)
                 .focused($focusedField, equals: .search)
-                .accessibilityLabel("Search saved foods")
-            if mealPlan.library.isEmpty {
-                MealEmptyState(title: "No saved foods yet",
-                               message: "Foods you make in New Entry are saved here, ready to add to any meal.",
+                .accessibilityLabel("Search foods")
+            if typed.isEmpty && mealPlan.library.isEmpty {
+                MealEmptyState(title: "Search for a food",
+                               message: "Type to search Health Canada's Canadian Nutrient File, or make your own in New Entry. Foods you add are saved here.",
                                buttonTitle: "New Entry",
                                action: { startNewEntry(named: "") }) {
-                    Image(systemName: "fork.knife")
-                        .font(.system(size: 38))
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 36))
                         .foregroundStyle(MealStyle.tertiary)
                 }
                 .frame(maxHeight: .infinity)
-            } else if results.isEmpty {
-                let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-                MealEmptyState(title: "No saved food matches \u{201C}\(typed)\u{201D}",
-                               message: "Make it once in New Entry and it will be here next time.",
+            } else if !typed.isEmpty && saved.isEmpty && found.isEmpty && (!searchesDatabase || databaseSettled) {
+                MealEmptyState(title: "No food matches \u{201C}\(typed)\u{201D}",
+                               message: databaseFailureMessage ?? "Make it once in New Entry and it will be here next time.",
                                buttonTitle: "Create \u{201C}\(typed.prefix(1).uppercased() + typed.dropFirst())\u{201D}",
                                action: { startNewEntry(named: typed.prefix(1).uppercased() + typed.dropFirst()) }) {
                     Image(systemName: "magnifyingglass")
@@ -243,8 +304,33 @@ struct AddFoodSheet: View {
                 ScrollView {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top),
                                              count: width >= 560 ? 2 : 1), spacing: 12) {
-                        ForEach(results) { food in
-                            resultCard(food)
+                        if !saved.isEmpty {
+                            Section {
+                                ForEach(saved) { food in
+                                    resultCard(food)
+                                }
+                            } header: {
+                                if searchesDatabase { sectionHeader("Saved") }
+                            }
+                        }
+                        if searchesDatabase {
+                            Section {
+                                ForEach(found) { entry in
+                                    databaseCard(entry)
+                                }
+                            } header: {
+                                VStack(spacing: 8) {
+                                    sectionHeader("Health Canada")
+                                    databaseStatus(foundAny: !found.isEmpty)
+                                }
+                            } footer: {
+                                Text(FoodDatabase.attribution)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(MealStyle.tertiary)
+                                    .multilineTextAlignment(.center)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.top, 4)
+                            }
                         }
                     }
                     .padding(.bottom, 24)
@@ -252,6 +338,76 @@ struct AddFoodSheet: View {
                 .scrollDismissesKeyboard(.immediately)
             }
         }
+    }
+
+    private var databaseFailureMessage: String? {
+        if case .failed(let message) = database.state { return message }
+        return nil
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title.uppercased())
+            .font(.system(size: 13, weight: .heavy))
+            .kerning(0.6)
+            .foregroundStyle(MealStyle.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 4)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Loading, a failure (said, never hidden), or no match; nothing when
+    /// results follow.
+    @ViewBuilder
+    private func databaseStatus(foundAny: Bool) -> some View {
+        switch database.state {
+        case .notLoaded, .loading:
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("Loading Health Canada\u{2019}s foods\u{2026}")
+            }
+            .font(.system(size: 14))
+            .foregroundStyle(MealStyle.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        case .failed(let message):
+            Label(message, systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(settings.fgColor)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        case .loaded:
+            if !foundAny {
+                Text("No Health Canada food matches.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(MealStyle.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    /// A Health Canada food, per 100 g: Add opens Choose Amount.
+    private func databaseCard(_ entry: FoodDatabase.Entry) -> some View {
+        VStack(spacing: 10) {
+            VStack(spacing: 2) {
+                Text(entry.name)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                Text("Health Canada \u{00B7} per 100 g")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(MealStyle.secondary)
+            }
+            macroTiles(entry.per100g, valueSize: 18)
+            Button { openAmount(entry) } label: {
+                Label("Add", systemImage: "plus.circle.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(settings.fgColor)
+                    .padding(9)
+                    .background(MealStyle.track, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Add \(entry.name), from Health Canada")
+        }
+        .frame(maxWidth: .infinity)
+        .mealCard(padding: 14, fill: MealStyle.raised)
     }
 
     private func resultCard(_ food: Food) -> some View {
@@ -262,7 +418,7 @@ struct AddFoodSheet: View {
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(settings.fgColor)
                     .multilineTextAlignment(.center)
-                Text("per \(food.serving.display)")
+                Text((food.source.map { "\($0.label) \u{00B7} " } ?? "") + "per \(food.serving.display)")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(MealStyle.secondary)
             }
@@ -349,8 +505,8 @@ struct AddFoodSheet: View {
                     .focused($focusedField, equals: .name)
                     .accessibilityLabel("Food name")
                     .onChange(of: entry.name) { _, newValue in
-                        if newValue.count > Validation.maxNameLength {
-                            entry.name = String(newValue.prefix(Validation.maxNameLength))
+                        if newValue.count > Validation.maxFoodNameLength {
+                            entry.name = String(newValue.prefix(Validation.maxFoodNameLength))
                         }
                     }
 
@@ -373,13 +529,13 @@ struct AddFoodSheet: View {
                             .frame(width: 85)
                     }
                     Picker("Serving unit", selection: Binding(get: { entry.serving.unit }, set: { newUnit in
-                        // Same kind of unit: convert (170 g → 6 oz), so flipping
-                        // units never quietly changes what the macros are for.
-                        if let converted = entry.serving.unit.convert(entry.serving.amount, to: newUnit) {
-                            let snapped = (converted / newUnit.step).rounded() * newUnit.step
-                            entry.serving = ServingSize(amount: snapped.clamped(to: newUnit.step...newUnit.maxAmount), unit: newUnit)
+                        // A unit that converts (170 g → 6 oz, or 100 g of egg →
+                        // 2 pieces for a food with gram weights): convert, so
+                        // flipping units never quietly changes what the macros are for.
+                        if entry.serving.unit.convert(1, to: newUnit, weights: entry.weights) != nil {
+                            entry.setServing(entry.serving.converted(to: newUnit, weights: entry.weights))
                         } else {
-                            entry.serving = ServingSize(amount: newUnit.defaultAmount, unit: newUnit)
+                            entry.setServing(ServingSize(amount: newUnit.defaultAmount, unit: newUnit))
                         }
                     })) {
                         ForEach(ServingUnit.allCases) { Text($0.rawValue).tag($0) }
@@ -388,9 +544,16 @@ struct AddFoodSheet: View {
                 }
                 .mealCard(padding: 12, fill: MealStyle.raised)
 
-                Text("Calories and macros in \(entry.serving.display)")
-                    .font(.system(size: 13))
-                    .foregroundStyle(MealStyle.secondary)
+                VStack(spacing: 2) {
+                    Text("Calories and macros in \(entry.serving.display)")
+                    if let source = entry.savedSource {
+                        Text(source.edited ? "Changed from \(source.publisher)\u{2019}s values"
+                                           : "\(source.publisher)\u{2019}s values (Canadian Nutrient File)")
+                    }
+                }
+                .font(.system(size: 13))
+                .foregroundStyle(MealStyle.secondary)
+                .multilineTextAlignment(.center)
 
                 HStack(alignment: .top, spacing: 8) {
                     ForEach(MacroKind.allCases) { kind in
@@ -416,13 +579,14 @@ struct AddFoodSheet: View {
                         .background(settings.fgColor, in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .disabled(Validation.trimmedName(entry.name) == nil)
-                .opacity(Validation.trimmedName(entry.name) == nil ? 0.4 : 1)
+                .disabled(Validation.trimmedFoodName(entry.name) == nil)
+                .opacity(Validation.trimmedFoodName(entry.name) == nil ? 0.4 : 1)
                 .padding(.top, 4)
                 .padding(.bottom, 24)
             }
         }
         .scrollDismissesKeyboard(.immediately)
+        .onChange(of: entry.values) { _, _ in entry.valuesChanged() }
     }
 
     private func macroOptions(_ kind: MacroKind, including current: Int) -> [Int] {
@@ -438,11 +602,11 @@ struct AddFoodSheet: View {
     private func stepServing(_ direction: Int) {
         let unit = entry.serving.unit
         let next = ((entry.serving.amount + Double(direction) * unit.step) / unit.step).rounded() * unit.step
-        entry.serving.amount = next.clamped(to: unit.step...unit.maxAmount)
+        entry.setServing(ServingSize(amount: next.clamped(to: unit.step...unit.maxAmount), unit: unit))
     }
 
     private func saveEntry() {
-        guard let name = Validation.trimmedName(entry.name) else { return }
+        guard let name = Validation.trimmedFoodName(entry.name) else { return }
         focusedField = nil
         switch stage {
         case .newEntry:
@@ -452,11 +616,13 @@ struct AddFoodSheet: View {
             if let id = entry.foodId, var food = mealPlan.food(id: id) {
                 food.name = name
                 food.serving = entry.serving
-                food.perServing = entry.macros
+                food.perServing = entry.savedMacros
+                food.source = entry.savedSource
                 mealPlan.updateFood(food)
                 onFoodUpdated(food)
             } else if var copy = entry.copy {
-                copy.refresh(from: Food(id: copy.foodId, name: name, serving: entry.serving, perServing: entry.macros))
+                copy.refresh(from: Food(id: copy.foodId, name: name, serving: entry.serving, perServing: entry.savedMacros,
+                                        weights: entry.weights, source: entry.savedSource))
                 onCopyEdited(copy)
             }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -469,9 +635,20 @@ struct AddFoodSheet: View {
     // MARK: - Choose Amount
 
     private func openAmount(_ food: Food, returnsToHistory: Bool) {
+        amountEntry = nil
         amountFood = food
-        amount = food.serving
+        amount = food.startingAmount
         amountReturnsToHistory = returnsToHistory
+        go(.amount)
+    }
+
+    /// A Health Canada food: saved to the library only when it goes into the meal.
+    private func openAmount(_ entry: FoodDatabase.Entry) {
+        let food = FoodDatabase.food(from: entry)
+        amountEntry = entry
+        amountFood = food
+        amount = food.startingAmount
+        amountReturnsToHistory = true
         go(.amount)
     }
 
@@ -485,10 +662,14 @@ struct AddFoodSheet: View {
                         .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
-                    Text("Saved as \(food.serving.display): " + MacroKind.allCases.map { kind in
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.8)
+                    Text((food.source.map { "\($0.label) \u{00B7} " } ?? "")
+                         + (amountEntry == nil ? "Saved as \(food.serving.display): " : "Per \(food.serving.display): ")
+                         + MacroKind.allCases.map { kind in
                         kind == .calories ? "\(kind.format(food.perServing[kind])) cal"
                                           : "\(kind.format(food.perServing[kind])) \(kind.title.prefix(1))"
-                    }.joined(separator: " · "))
+                    }.joined(separator: " \u{00B7} "))
                         .font(.system(size: 13))
                         .foregroundStyle(MealStyle.secondary)
                         .multilineTextAlignment(.center)
@@ -500,14 +681,16 @@ struct AddFoodSheet: View {
                                    options: amount.unit.wheelOptions(including: amount.amount),
                                    display: { amount.unit.displayAmount($0) + " " + amount.unit.label(for: $0) },
                                    width: 130)
-                let units = food.serving.unit.compatibleUnits
+                let units = food.units
                 if units.count > 1 {
-                    Picker("Unit", selection: Binding(get: { amount.unit }, set: { amount = amount.converted(to: $0) })) {
+                    Picker("Unit", selection: Binding(get: { amount.unit },
+                                                      set: { amount = amount.converted(to: $0, weights: food.weights) })) {
                         ForEach(units) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    .frame(maxWidth: 300)
+                    .frame(maxWidth: units.count > 4 ? 380 : 300)
                 }
+                measureRow(food)
                 macroTiles(preview, valueSize: 20)
                 Button(action: confirmAmount) {
                     Label("Add to Meal", systemImage: "plus")
@@ -524,8 +707,84 @@ struct AddFoodSheet: View {
         }
     }
 
+    /// What one piece or one cup of the food weighs ("1 piece = 1 large egg,
+    /// 53 g"); a menu while a Health Canada food lists several (egg sizes,
+    /// banana slices or mashed). Nothing for a weight unit.
+    @ViewBuilder
+    private func measureRow(_ food: Food) -> some View {
+        if let caption = food.weights?.caption(for: amount.unit) {
+            if amount.unit == .piece, let entry = amountEntry, entry.pieces.count > 1 {
+                Menu {
+                    Picker("Piece", selection: pieceBinding(entry)) {
+                        ForEach(entry.pieces, id: \.self) { piece in
+                            Text("1 \(piece.name) \u{00B7} \(Int(piece.grams.rounded())) g").tag(piece)
+                        }
+                    }
+                } label: {
+                    measureLabel(caption, isMenu: true)
+                }
+                .accessibilityLabel(caption)
+                .accessibilityHint("Picks the size of one piece")
+            } else if amount.unit.dimension == .volume, let entry = amountEntry, entry.volumes.count > 1 {
+                Menu {
+                    Picker("Measured", selection: volumeBinding(entry)) {
+                        ForEach(entry.volumes, id: \.self) { volume in
+                            Text((volume.form.isEmpty ? "As is" : volume.form.prefix(1).uppercased() + volume.form.dropFirst())
+                                 + " \u{00B7} 1 cup = \(Int((volume.gramsPerMl * ServingUnit.cup.factorToBase).rounded())) g")
+                                .tag(volume)
+                        }
+                    }
+                } label: {
+                    measureLabel(caption, isMenu: true)
+                }
+                .accessibilityLabel(caption)
+                .accessibilityHint("Picks how the food is measured by volume")
+            } else {
+                measureLabel(caption, isMenu: false)
+            }
+        }
+    }
+
+    private func measureLabel(_ caption: String, isMenu: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(caption)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+            if isMenu {
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .bold))
+            }
+        }
+        .font(.system(size: 14, weight: .semibold))
+        .foregroundStyle(isMenu ? Color.white : MealStyle.secondary)
+        .padding(8)
+        .background(isMenu ? MealStyle.track : Color.clear, in: Capsule())
+    }
+
+    private func pieceBinding(_ entry: FoodDatabase.Entry) -> Binding<FoodDatabase.Piece> {
+        Binding(get: {
+            entry.pieces.first { $0.name == amountFood?.weights?.pieceName } ?? entry.pieces[0]
+        }, set: { piece in
+            amountFood?.weights?.perPiece = piece.grams
+            amountFood?.weights?.pieceName = piece.name
+        })
+    }
+
+    private func volumeBinding(_ entry: FoodDatabase.Entry) -> Binding<FoodDatabase.Volume> {
+        Binding(get: {
+            entry.volumes.first { $0.form == amountFood?.weights?.volumeForm } ?? entry.volumes[0]
+        }, set: { volume in
+            amountFood?.weights?.perMl = volume.gramsPerMl
+            amountFood?.weights?.volumeForm = volume.form
+        })
+    }
+
     private func confirmAmount() {
-        guard let food = amountFood, amount.amount > 0 else { return }
+        guard var food = amountFood, amount.amount > 0 else { return }
+        if amountEntry != nil {
+            food = mealPlan.saveDatabaseFood(food)
+            amountEntry = nil
+        }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         onAdd(MealFood(food: food, amount: amount))
         addedFoodIds.insert(food.id)

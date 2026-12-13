@@ -250,6 +250,50 @@ final class MealPlanViewModelTests {
         #expect(vm.meal(at: 1)?.name == "Snack")
     }
 
+    private var healthCanadaEgg: Food {
+        Food(name: "Egg, chicken, whole, fresh or frozen, raw", serving: ServingSize(amount: 100, unit: .g),
+             perServing: Macros(calories: 152, protein: 12.268, carbs: 0.793, fat: 10.608),
+             weights: GramWeights(perPiece: 52.61, pieceName: "large egg", perMl: 1.02705, volumeForm: ""),
+             source: FoodSource(database: .canadianNutrientFile, code: "125"))
+    }
+
+    @Test func aDatabaseFoodIsSavedOnceWithItsWeightsAndSource() {
+        let vm = started()
+        let saved = vm.saveDatabaseFood(healthCanadaEgg)
+        #expect(vm.library.count == 1)
+        #expect(vm.savedCodes(from: .canadianNutrientFile) == ["125"])
+        // Picking it again gives back the saved one, not a second copy.
+        let again = vm.saveDatabaseFood(healthCanadaEgg)
+        #expect(again.id == saved.id)
+        #expect(vm.library.count == 1)
+        // Names longer than a plan name's 50 characters are kept whole.
+        var long = healthCanadaEgg
+        long.name = "Cereal, ready to eat, Reese Puffs (Peanut butter), General Mills"
+        long.source?.code = "1378"
+        #expect(vm.saveDatabaseFood(long).name == long.name)
+
+        let reloaded = MealPlanViewModel(userDefaults: testDefaults)
+        #expect(reloaded.food(id: saved.id)?.weights == healthCanadaEgg.weights)
+        #expect(reloaded.food(id: saved.id)?.source == healthCanadaEgg.source)
+        #expect(reloaded.loadError == nil)
+    }
+
+    @Test func editingADatabaseFoodUpdatesItsMealCopiesWeightsAndSource() {
+        let vm = started()
+        let egg = vm.saveDatabaseFood(healthCanadaEgg)
+        vm.saveMeal(Meal(name: "Breakfast", foods: [MealFood(food: egg, amount: ServingSize(amount: 2, unit: .piece))]),
+                    at: 0)
+        var edited = egg
+        edited.weights?.perPiece = 66.06
+        edited.source?.edited = true
+        vm.updateFood(edited)
+        let copy = vm.meal(at: 0)?.foods.first
+        #expect(copy?.amount == ServingSize(amount: 2, unit: .piece))
+        #expect(copy?.weights?.perPiece == 66.06)
+        #expect(copy?.source?.label == "Based on Health Canada")
+        #expect(abs((copy?.macros.calories ?? 0) - 152 * 1.3212) < 0.0001)
+    }
+
     @Test func unreadableDataIsReportedAndNeverOverwritten() {
         let garbage = Data("not json".utf8)
         testDefaults.set(garbage, forKey: MealPlanViewModel.libraryKey)

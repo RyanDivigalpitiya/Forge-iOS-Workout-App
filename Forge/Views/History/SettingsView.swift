@@ -269,6 +269,26 @@ struct SettingsView: View {
             } header: {
                 Text("Reset Last Completed Date")
             }
+
+            Section {
+                NavigationLink {
+                    MealDataSourcesView()
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "book.closed")
+                            .font(.system(size: 13))
+                            .frame(width: 18)
+                        Text("Sources")
+                    }
+                    .foregroundColor(.white)
+                }
+                .listRowBackground(GlobalSettings.shared.bgColor)
+            } header: {
+                Text("About")
+            } footer: {
+                Text("Where Meal Plans\u{2019} food values and calorie targets come from.")
+                    .foregroundColor(GlobalSettings.shared.editorDarkGray)
+            }
         }
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)

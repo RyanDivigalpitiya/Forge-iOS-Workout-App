@@ -194,17 +194,39 @@ final class MealPlanViewModel: ObservableObject {
 
     @discardableResult
     func createFood(name: String, serving: ServingSize, perServing: Macros) -> Food {
-        let food = Food(name: Validation.trimmedName(name) ?? name, serving: serving, perServing: perServing)
+        let food = Food(name: Validation.trimmedFoodName(name) ?? name, serving: serving, perServing: perServing)
         library.append(food)
         save(library, key: Self.libraryKey)
         return food
+    }
+
+    /// Saves a food picked from a database (Health Canada's list). A food from
+    /// the same source already saved is used instead, so the library never
+    /// holds it twice.
+    @discardableResult
+    func saveDatabaseFood(_ food: Food) -> Food {
+        if let source = food.source,
+           let existing = library.first(where: { $0.source?.database == source.database && $0.source?.code == source.code }) {
+            return existing
+        }
+        var saved = food
+        saved.name = Validation.trimmedFoodName(food.name) ?? food.name
+        library.append(saved)
+        save(library, key: Self.libraryKey)
+        return saved
+    }
+
+    /// Codes of the saved foods that came from `database` (search leaves them
+    /// out of that database's results; the saved copy is listed instead).
+    func savedCodes(from database: FoodSource.Database) -> Swift.Set<String> {
+        Swift.Set(library.compactMap { $0.source?.database == database ? $0.source?.code : nil })
     }
 
     /// Saves an edited food and updates every meal that uses it.
     func updateFood(_ food: Food) {
         guard let index = library.firstIndex(where: { $0.id == food.id }) else { return }
         var edited = food
-        edited.name = Validation.trimmedName(food.name) ?? library[index].name
+        edited.name = Validation.trimmedFoodName(food.name) ?? library[index].name
         library[index] = edited
         for slot in meals.indices {
             guard var meal = meals[slot] else { continue }

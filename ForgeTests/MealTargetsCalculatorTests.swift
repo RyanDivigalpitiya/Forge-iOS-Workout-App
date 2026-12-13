@@ -267,6 +267,9 @@ struct MealTargetsCalculatorTests {
     @Test func unitConversion() {
         #expect(abs(ServingUnit.g.convert(150, to: .oz)! - 5.291) < 0.001)
         #expect(abs(ServingUnit.tbsp.convert(2, to: .tsp)! - 6) < 0.001)
+        // US customary: cup 236.588 ml = 16 tbsp = 48 tsp.
+        #expect(ServingUnit.cup.convert(1, to: .ml) == 236.588)
+        #expect(abs(ServingUnit.cup.convert(1, to: .tbsp)! - 16) < 0.001)
         #expect(abs(ServingUnit.tbsp.convert(2, to: .cup)! - 0.125) < 0.001)
         #expect(ServingUnit.g.convert(100, to: .cup) == nil)
         #expect(ServingUnit.piece.compatibleUnits == [.piece])
@@ -309,10 +312,84 @@ struct MealTargetsCalculatorTests {
     @Test func changingAServingsUnitKeepsAboutTheSameAmount() {
         #expect(ServingSize(amount: 1, unit: .cup).converted(to: .ml) == ServingSize(amount: 235, unit: .ml))
         #expect(ServingSize(amount: 235, unit: .ml).converted(to: .cup) == ServingSize(amount: 1, unit: .cup))
+        #expect(ServingSize(amount: 0.5, unit: .cup).converted(to: .tbsp) == ServingSize(amount: 8, unit: .tbsp))
         #expect(ServingSize(amount: 100, unit: .g).converted(to: .oz) == ServingSize(amount: 3.5, unit: .oz))
         // Never below one notch, and never across kinds of unit.
         #expect(ServingSize(amount: 1, unit: .tsp).converted(to: .cup) == ServingSize(amount: 0.25, unit: .cup))
         #expect(ServingSize(amount: 2, unit: .piece).converted(to: .g) == ServingSize(amount: 2, unit: .piece))
+    }
+
+    // MARK: - gram weights (database foods)
+
+    /// Health Canada's raw egg: 152 cal per 100 g, 1 large egg 52.61 g, 1 ml 1.02705 g.
+    private var egg: Food {
+        Food(name: "Egg", serving: ServingSize(amount: 100, unit: .g),
+             perServing: Macros(calories: 152, protein: 12.268, carbs: 0.793, fat: 10.608),
+             weights: GramWeights(perPiece: 52.61, pieceName: "large egg", perMl: 1.02705, volumeForm: ""),
+             source: FoodSource(database: .canadianNutrientFile, code: "125"))
+    }
+
+    @Test func gramWeightsConvertAcrossWeightVolumeAndPieces() {
+        let w = egg.weights
+        #expect(abs(ServingUnit.g.convert(100, to: .piece, weights: w)! - 100 / 52.61) < 0.0001)
+        #expect(abs(ServingUnit.piece.convert(2, to: .g, weights: w)! - 105.22) < 0.0001)
+        #expect(abs(ServingUnit.cup.convert(1, to: .g, weights: w)! - 236.588 * 1.02705) < 0.0001)
+        #expect(abs(ServingUnit.piece.convert(1, to: .ml, weights: w)! - 52.61 / 1.02705) < 0.0001)
+        // Within a dimension the weights aren't needed; with none, never across.
+        #expect(ServingUnit.cup.convert(1, to: .ml, weights: w) == 236.588)
+        #expect(ServingUnit.g.convert(100, to: .piece, weights: nil) == nil)
+        // Only the weights a food has: pieces but no volume.
+        let piecesOnly = GramWeights(perPiece: 172, pieceName: "breast")
+        #expect(ServingUnit.g.compatibleUnits(weights: piecesOnly) == [.g, .oz, .piece])
+        #expect(ServingUnit.g.convert(100, to: .cup, weights: piecesOnly) == nil)
+        #expect(egg.units == ServingUnit.allCases)
+        #expect(chicken.units == [.g, .oz])
+    }
+
+    @Test func aDatabaseFoodsMealAmountWorksInAnyOfItsUnits() {
+        let twoEggs = MealFood(food: egg, amount: ServingSize(amount: 2, unit: .piece))
+        #expect(abs(twoEggs.macros.calories - 152 * 1.0522) < 0.0001)
+        let aCup = MealFood(food: egg, amount: ServingSize(amount: 1, unit: .cup))
+        #expect(abs(aCup.macros.protein - 12.268 * 2.36588 * 1.02705) < 0.0001)
+        #expect(ServingSize(amount: 100, unit: .g).converted(to: .piece, weights: egg.weights)
+                == ServingSize(amount: 2, unit: .piece))
+        #expect(egg.startingAmount == ServingSize(amount: 1, unit: .piece))
+        #expect(chicken.startingAmount == chicken.serving)
+    }
+
+    @Test func refreshingAMealCopyKeepsAnAmountTheFoodStillConvertsTo() {
+        var item = MealFood(food: egg, amount: ServingSize(amount: 3, unit: .piece))
+        var edited = egg
+        edited.perServing.calories = 150
+        item.refresh(from: edited)
+        #expect(item.amount == ServingSize(amount: 3, unit: .piece))
+        #expect(abs(item.macros.calories - 150 * 3 * 0.5261) < 0.0001)
+        // Without its piece weight, a piece amount resets to the serving.
+        edited.weights?.perPiece = nil
+        item.refresh(from: edited)
+        #expect(item.amount == ServingSize(amount: 100, unit: .g))
+    }
+
+    @Test func gramWeightCaptions() {
+        let w = egg.weights!
+        #expect(w.caption(for: .piece) == "1 piece = 1 large egg, 53 g")
+        #expect(w.caption(for: .cup) == "1 cup = 243 g")
+        #expect(w.caption(for: .tsp) == "1 tsp = 5.1 g")
+        #expect(w.caption(for: .g) == nil)
+        let banana = GramWeights(perMl: 0.63401, volumeForm: "slices")
+        #expect(banana.caption(for: .cup) == "1 cup (slices) = 150 g")
+        #expect(banana.caption(for: .piece) == nil)
+    }
+
+    @Test func foodsSavedBeforeGramWeightsStillDecode() throws {
+        let old = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Rice","serving":{"amount":1,"unit":"cup"},"perServing":{"calories":205,"protein":4,"carbs":45,"fat":0}}"#
+        let food = try JSONDecoder().decode(Food.self, from: Data(old.utf8))
+        #expect(food.weights == nil && food.source == nil)
+        let egg = self.egg
+        let roundTrip = try JSONDecoder().decode(Food.self, from: JSONEncoder().encode(egg))
+        #expect(roundTrip == egg)
+        let item = MealFood(food: egg, amount: ServingSize(amount: 2, unit: .piece))
+        #expect(try JSONDecoder().decode(MealFood.self, from: JSONEncoder().encode(item)) == item)
     }
 
 }
