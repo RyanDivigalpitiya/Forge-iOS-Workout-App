@@ -8,6 +8,8 @@ struct ProgressPhotosView: View {
     @State private var showAddSheet = false
     @State private var entryPendingDelete: ProgressPhotoEntry?
     @State private var currentEntryIndex: Int = 0
+    @State private var dateStripWidth: CGFloat = 0
+    @Environment(\.forgeBarsAreVertical) private var barsAreVertical
 
     private let darkGray = GlobalSettings.shared.darkGray
     private let bgColor = GlobalSettings.shared.bgColor
@@ -36,24 +38,39 @@ struct ProgressPhotosView: View {
         .background(.black)
         .toolbar {
             // Native bottom bar — iOS renders this in Liquid Glass to
-            // match the Start Workout button on the History root.
-            ToolbarItemGroup(placement: .bottomBar) {
-                Button {
-                    showAddSheet = true
-                } label: {
-                    HStack {
-                        Image(systemName: "plus.circle.fill")
-                            .resizable()
-                            .frame(width: 18, height: 18)
-                            .padding(.trailing, 3)
-                        Text("Add Photos")
+            // match the Start Workout button on the History root. In the
+            // iPhone Duo's side column only a plain title + symbol can go
+            // vertical; the icon-and-word label would stay stuck at the
+            // bottom.
+            if barsAreVertical {
+                ToolbarItem(placement: .bottomBar) {
+                    Button {
+                        showAddSheet = true
+                    } label: {
+                        Label("Add Photos", systemImage: "plus")
                     }
+                    .buttonStyle(.borderedProminent)
+                    .tint(settings.fgColor)
                 }
-                .padding(5)
-                .padding(.horizontal, 10)
-                .font(.headline)
-                .fontWeight(.bold)
-                .foregroundColor(settings.fgColor)
+            } else {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Button {
+                        showAddSheet = true
+                    } label: {
+                        HStack {
+                            Image(systemName: "plus.circle.fill")
+                                .resizable()
+                                .frame(width: 18, height: 18)
+                                .padding(.trailing, 3)
+                            Text("Add Photos")
+                        }
+                    }
+                    .padding(5)
+                    .padding(.horizontal, 10)
+                    .font(.headline)
+                    .fontWeight(.bold)
+                    .foregroundColor(settings.fgColor)
+                }
             }
         }
         .sheet(isPresented: $showAddSheet) {
@@ -141,10 +158,12 @@ struct ProgressPhotosView: View {
                     }
                 }
                 // Side insets large enough for any single label to scroll
-                // to true center on the smallest iPhone.
-                .padding(.horizontal, UIScreen.main.bounds.width / 2 - 60)
+                // to true center: half the strip's own width (not
+                // UIScreen.main, which on iPhone Duo is not the window).
+                .padding(.horizontal, max(0, dateStripWidth / 2 - 60))
             }
             .frame(height: 32)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { dateStripWidth = $0 }
             .onChange(of: currentEntryIndex) { _, newIndex in
                 withAnimation(.easeInOut(duration: 0.3)) {
                     proxy.scrollTo(newIndex, anchor: .center)

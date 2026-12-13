@@ -22,13 +22,28 @@ struct AddProgressPhotosSheet: View {
     private let buttonCircleBgColor = GlobalSettings.shared.buttonCircleBgColor
     private let fontTitleSize: CGFloat = 26
 
-    private var screenWidth: CGFloat { UIScreen.main.bounds.width }
+    /// The sheet's own width, measured at its root. The header's side
+    /// columns are 20% of it and the title takes the rest. Not UIScreen.main
+    /// (on iPhone Duo the screen is not the window, and sheets on the open
+    /// Duo are centred and narrower). The title must stay flexible: three
+    /// fixed 20/60/20 columns plus the stack's spacing come out wider than
+    /// the sheet, which then measures wider, and layout never settles.
+    @State private var sheetWidth: CGFloat = 0
+    private var sideColumnWidth: CGFloat? {
+        sheetWidth > 0 ? (0.2 * sheetWidth).rounded(.down) : nil
+    }
 
     private var hasAnyImage: Bool {
         frontImage != nil || sideImage != nil || backImage != nil
     }
 
     var body: some View {
+        sheetContent
+            .readingWidth(into: $sheetWidth)
+            .forgeSheetSpansSideColumn()
+    }
+
+    private var sheetContent: some View {
         VStack(spacing: 0) {
 
             // TOP TOOLBAR — X | title | up-arrow
@@ -49,7 +64,7 @@ struct AddProgressPhotosSheet: View {
                         }
                     }
                 }
-                .frame(width: 0.2 * screenWidth)
+                .frame(width: sideColumnWidth)
 
                 HStack {
                     Text("Add Progress Photos")
@@ -59,7 +74,7 @@ struct AddProgressPhotosSheet: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
-                .frame(width: 0.6 * screenWidth)
+                .frame(maxWidth: .infinity)
 
                 HStack {
                     Button {
@@ -78,7 +93,7 @@ struct AddProgressPhotosSheet: View {
                     }
                     .disabled(!hasAnyImage)
                 }
-                .frame(width: 0.2 * screenWidth)
+                .frame(width: sideColumnWidth)
             }
             .padding(.top, 16)
             .padding(.bottom, 8)

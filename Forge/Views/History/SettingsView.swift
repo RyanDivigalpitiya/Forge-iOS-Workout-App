@@ -196,7 +196,7 @@ struct SettingsView: View {
                 heightInputRow
                     .listRowBackground(GlobalSettings.shared.bgColor)
             } header: {
-                Text("Hight Info for BMI")
+                Text("Height Info for BMI")
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Height is used to compute your BMI in the body weight tracker.")

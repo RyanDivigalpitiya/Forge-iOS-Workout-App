@@ -89,48 +89,37 @@ struct SetView: View {
 
         let setLabelFontSize: CGFloat = isCollabActive ? 13 : 16
 
+        // The workout lays its rows out right to left, so each set's
+        // checkbox can sit at the card's trailing edge (in reach of the
+        // thumb, which matters most on the wide iPhone Duo): reps, weight,
+        // then the Set chip, right-justified against the checkbox. The plan
+        // editor and history keep the left-to-right row.
+        let isMirrored = isWorkoutActiveMode
+
+        let setLabel = Text(labelText)
+            .font(.system(size: setLabelFontSize))
+            .foregroundColor(labelTextColor)
+            .frame(width: labelWidth, height: 28)
+            .background(labelBg)
+            .cornerRadius(settings.cornerRadiusSmall)
+            .padding(isMirrored ? .leading : .trailing, setsSpacing + 2)
+            .opacity(isCompleted ? 0.5 : 1)
+
         return ZStack {
             HStack {
-                Text(labelText)
-                    .font(.system(size: setLabelFontSize))
-                    .foregroundColor(labelTextColor)
-                    .frame(width: labelWidth, height: 28)
-                    .background(labelBg)
-                    .cornerRadius(settings.cornerRadiusSmall)
-                    .padding(.trailing, setsSpacing + 2)
-                    .opacity(isCompleted ? 0.5 : 1)
-
-                if let weight, let reps {
-                    let weightString = WeightUnit.formatWeight(lbs: Double(weight), in: settings.weightUnit)
-                    if isCollabActive {
-                        let detail: String = tillFailure
-                            ? "\(weightString) x Until Failure"
-                            : "\(weightString) x \(reps) rep\(reps == 1 ? "" : "s")"
-                        collabChip(detail, isCompleted: isCompleted)
-                    } else {
-                        Text(weightString)
-                            .foregroundColor(.white)
-                            .padding(.trailing, setsSpacing)
-                        Image(systemName: "xmark")
-                            .resizable()
-                            .frame(width: 10, height: 10)
-                            .padding(.top, 3)
-                            .foregroundColor(.gray)
-                            .opacity(0.6)
-                            .padding(.trailing, setsSpacing)
-
-                        if tillFailure {
-                            Text("Until Failure").foregroundColor(.gray).opacity(0.6)
-                        } else {
-                            Text("\(reps) rep\(reps == 1 ? "" : "s")").foregroundColor(.gray).opacity(0.6)
-                        }
-                    }
+                if isMirrored {
+                    // No minimum: the closed Duo's row has only a few points
+                    // to spare beside "35 lb × Until Failure".
+                    Spacer(minLength: 0)
+                    setDetail(weight: weight, reps: reps, tillFailure: tillFailure,
+                              isCollabActive: isCollabActive, isCompleted: isCompleted, isMirrored: true)
+                    setLabel
                 } else {
-                    Text("No sets")
-                        .foregroundColor(.gray)
-                        .opacity(0.6)
+                    setLabel
+                    setDetail(weight: weight, reps: reps, tillFailure: tillFailure,
+                              isCollabActive: isCollabActive, isCompleted: isCompleted, isMirrored: false)
+                    Spacer()
                 }
-                Spacer()
             }
             .fontWeight(.bold)
             .font(.system(size: setsFontSize))
@@ -138,33 +127,75 @@ struct SetView: View {
 
             // Strikethrough overlay — emitted for both workoutActive variants.
             // Conditional values preserve the original animation: width 0→∞,
-            // opacity 0→1, offset -20→-10 all interpolate together when the
-            // parent's withAnimation block toggles `isCompleted`.
+            // opacity 0→1, offset 20→10 all interpolate together when the
+            // parent's withAnimation block toggles `isCompleted`. It grows
+            // from the checkbox side (the workout's rows are mirrored, so
+            // that is the trailing edge).
             if isWorkoutActiveMode {
                 HStack {
+                    Spacer()
                     Rectangle()
                         .frame(width: isCompleted ? .infinity : 0, height: 2)
                         .opacity(isCompleted ? 1 : 0)
-                    Spacer()
                 }
-                .offset(x: isCompleted ? -10 : -20, y: 0)
+                .offset(x: isCompleted ? 10 : 20, y: 0)
             }
+        }
+    }
+
+    /// Weight × reps (or "No sets"). Mirrored, it reads reps × weight so the
+    /// weight stays beside the Set chip.
+    @ViewBuilder
+    private func setDetail(weight: Float?, reps: Int?, tillFailure: Bool,
+                           isCollabActive: Bool, isCompleted: Bool, isMirrored: Bool) -> some View {
+        if let weight, let reps {
+            let weightString = WeightUnit.formatWeight(lbs: Double(weight), in: settings.weightUnit)
+            let repsString = tillFailure ? "Until Failure" : "\(reps) rep\(reps == 1 ? "" : "s")"
+            if isCollabActive {
+                collabChip(isMirrored ? "\(repsString) x \(weightString)" : "\(weightString) x \(repsString)",
+                           isCompleted: isCompleted, isMirrored: isMirrored)
+            } else {
+                let weightText = Text(weightString).foregroundColor(.white)
+                let repsText = Text(repsString).foregroundColor(.gray).opacity(0.6)
+                let times = Image(systemName: "xmark")
+                    .resizable()
+                    .frame(width: 10, height: 10)
+                    .padding(.top, 3)
+                    .foregroundColor(.gray)
+                    .opacity(0.6)
+                if isMirrored {
+                    repsText
+                    times.padding(.leading, setsSpacing)
+                    weightText.padding(.leading, setsSpacing)
+                } else {
+                    weightText.padding(.trailing, setsSpacing)
+                    times.padding(.trailing, setsSpacing)
+                    repsText
+                }
+            }
+        } else {
+            Text("No sets")
+                .foregroundColor(.gray)
+                .opacity(0.6)
         }
     }
 
     /// Collab-mode weight / reps chip — same shape as the "Set N" label but
     /// smaller font and grey background so two narrow chips fit in the
     /// compressed horizontal budget of a joint-mode set row.
-    private func collabChip(_ text: String, isCompleted: Bool) -> some View {
+    private func collabChip(_ text: String, isCompleted: Bool, isMirrored: Bool) -> some View {
         Text(text)
             .font(.system(size: 13))
             .foregroundColor(.white)
             .lineLimit(1)
+            // Mirrored the weight is on the right: cut from the left so
+            // it stays readable ("…Failure x 35 lb").
+            .truncationMode(isMirrored ? .head : .tail)
             .frame(height: 28)
             .padding(.horizontal, 8)
             .background(GlobalSettings.shared.buttonCircleBgColor)
             .cornerRadius(settings.cornerRadiusSmall)
-            .padding(.trailing, setsSpacing)
+            .padding(isMirrored ? .leading : .trailing, setsSpacing)
             .opacity(isCompleted ? 0.5 : 1)
     }
 }

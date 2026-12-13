@@ -30,10 +30,23 @@ struct WorkoutInProgressView: View {
 
     // Break timer coordination state — BreakTimerView owns its own timer state.
     // The parent retains these to coordinate the scroll-view shrink/grow animation.
-    @State private var topToolBarHeight: CGFloat = 163
-    @State private var topToolBarCornerRadius: CGFloat = 0
+    /// True while the rest timer has the top toolbar grown over the list
+    /// (compact width only). The panel's height and corner radius derive
+    /// from it, so they follow the window when the iPhone Duo opens or
+    /// closes mid-rest.
+    @State private var isRestPanelExpanded = false
+    /// The user shrank the rest panel back to header height to browse the
+    /// list mid-rest (compact width; every rest starts expanded). The
+    /// timer keeps running in the panel; set checkboxes stay locked.
+    @State private var isRestPanelCollapsed = false
+    /// Counts taps on a checkbox the rest has locked; each one shakes the
+    /// timer (`ShakeEffect`) to say why nothing happened.
+    @State private var lockedSetTapCount = 0
     @State private var timerEnabled = false      // gates whether BreakTimerView is rendered
     @State private var timerVisible = false      // controls BreakTimerView's opacity
+    /// True from a set's tap until its rest ends: the list's buttons
+    /// (checkboxes above all) are locked. Whether the list may still
+    /// scroll is `isListScrollLocked`.
     @State private var isScrollViewDisabled = false
     @State private var startDate = Date()
     @State private var elapsedSeconds: Int = 0
@@ -61,13 +74,131 @@ struct WorkoutInProgressView: View {
     let setButtonSize = GlobalSettings.shared.setButtonSize
     let setsFontSize = GlobalSettings.shared.setsFontSize
     let setsSpacing = GlobalSettings.shared.setsSpacing
-    let screenWidth = UIScreen.main.bounds.width
-    let screenHeight = UIScreen.main.bounds.height
+    /// The window's full size, measured. Never UIScreen.main: on iPhone Duo
+    /// the screen is not the window (the outer display is 466pt wide but
+    /// Forge gets 382), and opening or closing resizes the window in place.
+    @State private var containerSize: CGSize = .zero
+    private var screenHeight: CGFloat { containerSize.height }
+
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.forgeBarsAreVertical) private var barsAreVertical
+    @State private var reorderDetent: PresentationDetent = .medium
+    /// The fold while the iPhone Duo is partly open, in the workout area's
+    /// coordinates (nil when flat or closed).
+    @State private var fold: FoldDivision?
+    /// The hinge on the open Duo, folded or flat: the wide layout splits
+    /// there either way, so lying flat looks the same as held like a book.
+    @State private var hinge: FoldDivision?
     /// SE-class phones (4.7" / 667pt tall) don't have room for the in-ring
     /// cancel button below the break timer + Up Next + safe-area padding.
     /// On these phones the cancel-timer X moves up to the top toolbar,
     /// replacing the disabled back chevron during the rest period.
-    var isSmallScreen: Bool { screenHeight < 700 }
+    var isSmallScreen: Bool { screenHeight > 0 && screenHeight < 700 }
+
+    // MARK: Layout modes (iPhone Duo)
+    //
+    // Compact width (every iPhone, and the Duo closed) keeps today's layout:
+    // the rest timer grows the top toolbar over the list. Regular width (the
+    // Duo open) gives the timer its own place so the list stays in view: a
+    // pane beside the list when the window is wide, a band above it when
+    // tall. Where iOS puts bars in the side column, and on the Duo's inner
+    // display generally, the workout's buttons become system toolbar items
+    // and the custom bars give way: system bars go vertical by themselves,
+    // and in portrait they keep clear of the status corner, which the custom
+    // header did not. A paired (collab) workout keeps its own bars for now;
+    // that is Part 2.
+
+    /// End/Done/Invite and Add/Edit are system toolbar items (in the side
+    /// column, or in horizontal bars on the open Duo in portrait).
+    private var usesSystemToolbar: Bool {
+        (barsAreVertical || isRegularWidth) && !sessionClient.isPaired
+    }
+    private var isRegularWidth: Bool { horizontalSizeClass == .regular }
+    /// Regular width, wider than tall: the rest timer sits in a side pane.
+    private var usesRestPane: Bool { isRegularWidth && containerSize.width > containerSize.height }
+    /// Regular width, taller than wide: the rest timer is a band above the list.
+    private var usesRestBand: Bool { isRegularWidth && !usesRestPane }
+    private var restBandHeight: CGFloat {
+        guard usesRestBand else { return 0 }
+        // Propped like a laptop (tabletop): the title and timer take the
+        // whole top half, to read from the bench; the list starts below
+        // the fold.
+        if let fold, fold.isHorizontal {
+            return max(236, fold.frame.minY - 16 - headerBlockHeight)
+        }
+        return 236
+    }
+    /// The title / elapsed / % block. 163pt fits the row of 44pt buttons it
+    /// carries with custom bars; with the system toolbar it holds text only.
+    private var headerBlockHeight: CGFloat { usesSystemToolbar ? 104 : 163 }
+    /// Beside the side column (the closed Duo, the open Duo in landscape)
+    /// the title block is a floating panel lined up with the exercise
+    /// cards, not a bar across the top. Open in portrait it stays a bar
+    /// (it carries the rest band there), as on every other iPhone.
+    private var usesFloatingHeader: Bool { usesSystemToolbar && !usesRestBand }
+    /// The floating header's gap from the top of the screen: the safe area,
+    /// and never less than the cards' 15pt side margin.
+    private var floatingHeaderTop: CGFloat { max(safeAreaTop, 15) }
+    /// The rest panel has grown over the list (compact width, not collapsed).
+    private var restPanelCoversList: Bool {
+        isRestPanelExpanded && !isRestPanelCollapsed && !isRegularWidth
+    }
+    /// The collapsed rest timer stands in for the title block.
+    private var showsCollapsedRest: Bool {
+        timerEnabled && isRestPanelCollapsed && !isRegularWidth
+    }
+    /// Scrolling stops only while the rest panel covers the list (and in
+    /// the second before it grows). Collapsed, or beside the timer on the
+    /// open Duo, the list scrolls with its buttons locked.
+    private var isListScrollLocked: Bool {
+        isScrollViewDisabled && !(timerEnabled && (isRegularWidth || isRestPanelCollapsed))
+    }
+    private var topToolBarHeight: CGFloat {
+        if restPanelCoversList {
+            // 0.8 is the break-timer expansion factor: the panel reaches 80%
+            // of the window's height.
+            return screenHeight * 0.8 - (usesFloatingHeader ? floatingHeaderTop : 0)
+        }
+        if usesFloatingHeader {
+            // Exactly its contents: gap + title block.
+            return 16 + headerBlockHeight
+        }
+        if usesSystemToolbar {
+            // Exactly its contents: inset + gap + title block + rest band.
+            return safeAreaTop + 16 + headerBlockHeight + restBandHeight
+        }
+        return 163 + restBandHeight
+    }
+    /// Space above the first exercise card (the ScrollView adds the safe
+    /// area itself). 118 is load-bearing for the collab chat panel's height
+    /// on the custom-bar layout; don't tune it without re-checking chat-
+    /// keyboard avoidance.
+    private var listTopSpacing: CGFloat {
+        if usesRestBand, let fold, fold.isHorizontal {
+            return fold.frame.maxY + 8
+        }
+        if usesFloatingHeader {
+            // 16pt below the panel, like the gap between cards.
+            // (The panel's height between rests: it grows over the list
+            // while resting, and the list must not move.)
+            return floatingHeaderTop - safeAreaTop + 16 + headerBlockHeight + 8
+        }
+        return usesSystemToolbar
+            ? 16 + headerBlockHeight + restBandHeight + 8
+            : 118 + restBandHeight
+    }
+    /// Held like a book, or lying flat: the list ends where the hinge
+    /// begins and the rest pane starts where it ends, so nothing sits on
+    /// the hinge and the two sides match.
+    private var bookFold: FoldDivision? {
+        guard usesRestPane, let divide = fold ?? hinge, divide.isVertical else { return nil }
+        return divide
+    }
+    private var topToolBarCornerRadius: CGFloat {
+        if usesFloatingHeader { return settings.cornerRadiusLarge }
+        if usesRestBand { return 30 }
+        return restPanelCoversList ? 30 : 0
+    }
 
     // Joint-mode set / rest row heights. Soft floors so rows stay visually
     // consistent across exercises — actual avatar alignment is now driven
@@ -78,6 +209,23 @@ struct WorkoutInProgressView: View {
     // Width reserved on the leading edge of every exercise card's outer
     // HStack for the avatar gutter overlay.
     let gutterWidth: CGFloat = 52
+
+    // Set rows read right to left: the checkbox sits at the card's trailing
+    // edge, in reach of the thumb. The ellipsis, the checkboxes and the rest
+    // dots share one centre line, `controlCentreInset` in from the card's
+    // trailing content edge (the ellipsis's own centre: 25pt, 8pt in).
+    let ellipsisSize: CGFloat = 25
+    let controlCentreInset: CGFloat = 8 + 25 / 2
+    /// Trailing padding that centres a `setButtonSize`-wide checkbox or rest
+    /// connector on that line.
+    var controlTrailingInset: CGFloat { controlCentreInset - setButtonSize / 2 }
+    /// Gap between the set's text (or "Rest") and the first checkbox column.
+    let setTextToControlGap: CGFloat = 19
+    /// Gap between the friend's checkbox column and yours (joint mode).
+    let peerToMyControlGap: CGFloat = 8
+    /// Checkboxes and ellipses while a rest locks them (the list can still
+    /// be scrolled to browse what's next).
+    let lockedControlOpacity: Double = 0.35
 
     @State private var isWorkoutDone: Bool = false
     @State private var showCancelConfirmation: Bool = false
@@ -162,9 +310,133 @@ struct WorkoutInProgressView: View {
     @State private var inviteFriendSheetActive: Bool = false
     
     var body: some View {
+        // A NavigationStack only so the toolbar below can live in the iPhone
+        // Duo's side column; elsewhere both bars stay hidden and the custom
+        // ones draw as before.
+        NavigationStack {
+            workoutRoot
+                .toolbar { columnToolbar }
+                .toolbarVisibility(showsSystemToolbar ? .automatic : .hidden, for: .navigationBar)
+                .toolbarVisibility(showsSystemToolbar ? .automatic : .hidden, for: .bottomBar)
+        }
+        // The whole window: the measured size plus its safe-area insets (a
+        // background that ignores the safe area still reports the inset size
+        // to onGeometryChange).
+        .onGeometryChange(for: CGSize.self) { proxy in
+            let insets = proxy.safeAreaInsets
+            return CGSize(width: proxy.size.width + insets.leading + insets.trailing,
+                          height: proxy.size.height + insets.top + insets.bottom)
+        } action: { size in
+            containerSize = size
+        }
+    }
+
+    // MARK: Side-column toolbar (iPhone Duo)
+
+    /// Plain title + symbol items only: anything else stays horizontal.
+    /// Order follows Apple's column rules: End (or Skip Rest), then the
+    /// prominent Done, then Invite at the top; Add and Edit at the bottom.
+    /// In horizontal bars Add and Edit keep their words.
+    /// Not during the 3-2-1 countdown: the workout's controls appear with
+    /// the workout, as the custom bars always did.
+    private var showsSystemToolbar: Bool { usesSystemToolbar && shouldShowWorkout }
+
+    @ToolbarContentBuilder
+    private var columnToolbar: some ToolbarContent {
+        if showsSystemToolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button {
+                    if timerEnabled {
+                        dismissBreakTimerView()
+                    } else {
+                        showCancelConfirmation = true
+                    }
+                } label: {
+                    Label(timerEnabled ? "Skip Rest" : "End Workout",
+                          systemImage: timerEnabled ? "xmark" : "chevron.left")
+                }
+                .tint(settings.fgColor)
+                // The rest of the screen is disabled while the finish
+                // confetti plays; toolbar items sit outside that scope.
+                .disabled(isWorkoutDone)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button {
+                    showFinishConfirmation = true
+                } label: {
+                    Label("Done", systemImage: "checkmark")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(settings.fgColor)
+                .disabled(isWorkoutDone)
+            }
+            if sessionClient.sessionId == nil || sessionClient.peerExitInfo != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: handleShareTap) {
+                        Label("Workout with a Friend", systemImage: "person.2.fill")
+                    }
+                    .tint(settings.fgColor)
+                    .disabled(timerEnabled || isWorkoutDone)
+                }
+            }
+            if barsAreVertical {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Button(action: presentAddExercise) {
+                        Label("Add Exercise", systemImage: "plus")
+                    }
+                    .tint(settings.fgColor)
+                    .disabled(timerEnabled || isWorkoutDone)
+                    Button(action: presentReorderDelete) {
+                        Label("Edit Exercises", systemImage: "arrow.up.arrow.down")
+                    }
+                    .tint(settings.fgColor)
+                    .disabled(timerEnabled || isWorkoutDone)
+                }
+            } else {
+                // Horizontal bars may hold custom labels; keep the words.
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Button(action: presentAddExercise) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "plus.circle.fill")
+                            Text("Add")
+                        }
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(settings.fgColor)
+                    }
+                    .disabled(timerEnabled || isWorkoutDone)
+                    .opacity(timerEnabled ? 0.35 : 1)
+                    Button(action: presentReorderDelete) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.up.arrow.down.circle.fill")
+                            Text("Edit")
+                        }
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(settings.fgColor)
+                    }
+                    .disabled(timerEnabled || isWorkoutDone)
+                    .opacity(timerEnabled ? 0.35 : 1)
+                }
+            }
+        }
+    }
+
+    private func presentAddExercise() {
+        exerciseViewModel.activeExercise = Exercise()
+        exerciseViewModel.activeExerciseMode = .add
+        focusNameFieldOnEdit = false
+        exerciseEditorIsPresented = true
+    }
+
+    private func presentReorderDelete() {
+        reorderDetent = planViewModel.activePlan.exercises.count > 4 ? .large : .medium
+        reorderDeleteViewPresented = true
+    }
+
+    private var workoutRoot: some View {
         ZStack {
             // Workout In Progress Content
             if shouldShowWorkout{
+                HStack(spacing: 0) {
                 ZStack {
                     // EXERCISE LIST CONTAINER
                     VStack {
@@ -174,7 +446,7 @@ struct WorkoutInProgressView: View {
                                 // Load-bearing for the chat-panel height endpoint:
                                 // expanded panel top = safeAreaTop + 118 + first row top.
                                 // Don't tune without re-checking chat-keyboard avoidance.
-                                Spacer().frame(height: 118)
+                                Spacer().frame(height: listTopSpacing)
                                 
                                 // EXERCISE LIST
                                 ForEach(planViewModel.activePlan.exercises.indices, id: \.self) { exerciseIndex in
@@ -208,6 +480,7 @@ struct WorkoutInProgressView: View {
                                                     .font(.system(size: 30))
                                             }
                                             .buttonStyle(.plain)
+                                            .allowsHitTesting(!isScrollViewDisabled)
                                             Spacer()
 
                                             // ELLIPSIS BUTTON — opens the
@@ -225,17 +498,14 @@ struct WorkoutInProgressView: View {
                                             }) {
                                                 Image(systemName: "ellipsis.circle.fill")
                                                     .resizable()
-                                                    .frame(width: 25, height: 25)
+                                                    .frame(width: ellipsisSize, height: ellipsisSize)
                                                     .foregroundColor(settings.fgColor)
                                                     .padding(.top,5)
-                                                    .padding(.trailing, 8)
+                                                    .padding(.trailing, controlCentreInset - ellipsisSize / 2)
+                                                    .opacity(isScrollViewDisabled ? lockedControlOpacity : 1)
                                             }
-                                            .sheet(isPresented: $exerciseEditorIsPresented) {
-
-                                                ExerciseEditorView(focusNameOnAppear: focusNameFieldOnEdit)
-                                                    .environment(\.colorScheme, .dark)
-
-                                            }
+                                            .disabled(isScrollViewDisabled)
+                                            .accessibilityLabel("Options for \(planViewModel.activePlan.exercises[exerciseIndex].name)")
 
                                         }
                                         
@@ -243,53 +513,11 @@ struct WorkoutInProgressView: View {
                                         VStack(spacing: 0){
                                             ForEach(planViewModel.activePlan.exercises[exerciseIndex].sets.indices, id: \.self) { setIndex in
                                                 HStack(spacing: 0) {
-                                                    // PEER CHECKBOX (joint mode only) — grey circle
-                                                    // filled with a grey checkmark when the peer
-                                                    // has completed this set. Non-interactive —
-                                                    // just a status mirror.
-                                                    if sessionClient.isPaired {
-                                                        peerCompletionCircle(
-                                                            exerciseIndex: exerciseIndex,
-                                                            setIndex: setIndex
-                                                        )
-                                                    }
-
-                                                    // SET BUTTON
-                                                    // marks set.completed to TRUE OR FALSE
-                                                    Button(action: {
-                                                        handleSetTap(exerciseIndex: exerciseIndex, setIndex: setIndex)
-                                                    }) {
-                                                        if planViewModel.activePlan.exercises[exerciseIndex].sets[setIndex].completed {
-                                                            ZStack {
-                                                                Image(systemName: "checkmark")
-                                                                    .resizable()
-                                                                    .frame(width: 13, height: 11)
-                                                                    .fontWeight(.bold)
-                                                                    .foregroundColor(settings.fgColor)
-                                                                    .padding(.top,1)
-                                                                    .padding(.trailing, 16)
-                                                                Circle()
-                                                                    .stroke(lineWidth: 2)
-                                                                    .frame(width: setButtonSize, height: setButtonSize)
-                                                                    .foregroundColor(settings.fgColor)
-                                                                    .padding(.trailing, 16)
-                                                            }
-                                                            .opacity(0.5)
-                                                        } else {
-                                                            Circle()
-                                                                .stroke(lineWidth: 2)
-                                                                .frame(width: setButtonSize, height: setButtonSize)
-                                                                .foregroundColor(settings.fgColor)
-                                                                .padding(.trailing, 16)
-                                                        }
-                                                
-                                                    }
-                                                    .padding(.trailing, 3)
-
-                                                    
                                                     // SET ROW BUTTON — tapping the
-                                                    // Set # chip + weight x reps
-                                                    // area opens the editor.
+                                                    // weight x reps + Set # chip
+                                                    // area opens the editor. Its
+                                                    // contents are right-justified
+                                                    // against the checkboxes.
                                                     Button(action: {
                                                         openExerciseLogEditor(exerciseIndex: exerciseIndex, focusName: false)
                                                     }) {
@@ -308,6 +536,68 @@ struct WorkoutInProgressView: View {
                                                         )
                                                     }
                                                     .buttonStyle(.plain)
+                                                    .allowsHitTesting(!isScrollViewDisabled)
+
+                                                    // PEER CHECKBOX (joint mode only) — grey circle
+                                                    // filled with a grey checkmark when the peer
+                                                    // has completed this set. Non-interactive —
+                                                    // just a status mirror. It sits inside yours,
+                                                    // which keeps the reachable edge.
+                                                    if sessionClient.isPaired {
+                                                        peerCompletionCircle(
+                                                            exerciseIndex: exerciseIndex,
+                                                            setIndex: setIndex
+                                                        )
+                                                        .padding(.leading, setTextToControlGap)
+                                                    }
+
+                                                    // SET BUTTON
+                                                    // marks set.completed to TRUE OR FALSE.
+                                                    // Its tap area runs from the gap before
+                                                    // it to the card's content edge.
+                                                    Button(action: {
+                                                        if isScrollViewDisabled {
+                                                            rejectLockedSetTap()
+                                                        } else {
+                                                            handleSetTap(exerciseIndex: exerciseIndex, setIndex: setIndex)
+                                                        }
+                                                    }) {
+                                                        Group {
+                                                            if planViewModel.activePlan.exercises[exerciseIndex].sets[setIndex].completed {
+                                                                ZStack {
+                                                                    Image(systemName: "checkmark")
+                                                                        .resizable()
+                                                                        .frame(width: 13, height: 11)
+                                                                        .fontWeight(.bold)
+                                                                        .foregroundColor(settings.fgColor)
+                                                                        .padding(.top,1)
+                                                                    Circle()
+                                                                        .stroke(lineWidth: 2)
+                                                                        .frame(width: setButtonSize, height: setButtonSize)
+                                                                        .foregroundColor(settings.fgColor)
+                                                                }
+                                                                .opacity(0.5)
+                                                            } else {
+                                                                Circle()
+                                                                    .stroke(lineWidth: 2)
+                                                                    .frame(width: setButtonSize, height: setButtonSize)
+                                                                    .foregroundColor(settings.fgColor)
+                                                            }
+                                                        }
+                                                        .opacity(isScrollViewDisabled ? lockedControlOpacity : 1)
+                                                        .padding(.leading, sessionClient.isPaired ? peerToMyControlGap : setTextToControlGap)
+                                                        .padding(.trailing, controlTrailingInset)
+                                                        .contentShape(Rectangle())
+                                                    }
+                                                    // Locked from a set's tap until its rest
+                                                    // ends, even while the list is browsed:
+                                                    // dimmed, and a tap shakes the timer
+                                                    // (not .disabled, which would swallow it).
+                                                    .accessibilityHint(isScrollViewDisabled ? "Locked until the rest ends" : "")
+                                                    // The circle has no text of its own.
+                                                    .accessibilityLabel(
+                                                        setCircleAccessibilityLabel(exerciseIndex: exerciseIndex, setIndex: setIndex)
+                                                    )
                                                 }
                                                 .frame(height: setRowHeight)
                                                 .anchorPreference(
@@ -370,10 +660,16 @@ struct WorkoutInProgressView: View {
                                 Spacer().frame(height: sessionClient.isPaired ? 130 : 80)
                             }
                         }
-                        .opacity(scrollViewVisible ? 1 : 0.5)
-                        .disabled(isScrollViewDisabled)
+                        // Regular width keeps the list in view beside (or under)
+                        // the timer, to browse mid-rest like the collapsed
+                        // panel: full strength, checkboxes locked.
+                        .opacity(scrollViewVisible || isRegularWidth ? 1 : 0.5)
+                        .disabled(isListScrollLocked)
                     }
-                    .scaleEffect(scrollViewScaleEffect)
+                    // Regular width never shrinks the list for a rest; this
+                    // also undoes a shrink carried over when the iPhone Duo
+                    // is opened mid-rest.
+                    .scaleEffect(isRegularWidth && isWorkoutOpacityFull ? 1 : scrollViewScaleEffect)
                     
                     // Top Toolbar
                     VStack(spacing:0) {
@@ -387,11 +683,14 @@ struct WorkoutInProgressView: View {
                             // iPhone SE (no Dynamic Island, ~20pt status
                             // bar). Pro phones (~59pt safe-area top)
                             // resolve to 75pt — unchanged from before.
-                            Spacer().frame(height: safeAreaTop + 16)
+                            Spacer().frame(height: usesFloatingHeader ? 16 : safeAreaTop + 16)
                             
                             // Plan name + back button + %complete
                             VStack(spacing:0) {
                                 HStack {
+                                    // In the side column (iPhone Duo) End/Skip Rest and
+                                    // Invite are toolbar items; the title centres alone.
+                                    if !usesSystemToolbar {
                                     // On small screens, while the break timer is active the
                                     // back chevron swaps for an X that dismisses the timer
                                     // (the in-ring X is hidden in that mode — vertical room
@@ -405,6 +704,7 @@ struct WorkoutInProgressView: View {
                                                 .frame(width: 44, height: 44)
                                                 .contentShape(Rectangle())
                                         }
+                                        .accessibilityLabel("Skip Rest")
                                         .padding(.leading, 5)
                                     } else {
                                         Button(action: { showCancelConfirmation = true }) {
@@ -418,6 +718,7 @@ struct WorkoutInProgressView: View {
                                         .opacity(timerEnabled ? 0 : 1)
                                         .padding(.leading, 5)
                                     }
+                                    }
 
                                     Spacer()
                                     Text("\(planViewModel.activePlan.name)")
@@ -426,6 +727,7 @@ struct WorkoutInProgressView: View {
                                         .foregroundColor(settings.fgColor)
                                     Spacer()
 
+                                    if !usesSystemToolbar {
                                     // Share button — mid-workout invite. Visible when truly
                                     // solo (no session exists yet) OR when a friend has
                                     // cleanly exited mid-session (peerExitInfo set) — at
@@ -435,7 +737,21 @@ struct WorkoutInProgressView: View {
                                     // .paired / .disconnected / .error) the
                                     // CollabStatusBanner's Re-invite path is the single
                                     // share affordance, avoiding two redundant buttons.
-                                    if sessionClient.sessionId == nil || sessionClient.peerExitInfo != nil {
+                                    //
+                                    // On small screens, mid-rest, this slot holds the
+                                    // collapse chevron instead (opposite the X): the
+                                    // expanded panel has no room for it at the bottom.
+                                    if collapseSitsInHeader && timerEnabled {
+                                        Button(action: { setRestPanelCollapsed(true) }) {
+                                            Image(systemName: "chevron.up")
+                                                .font(.system(size: 20, weight: .bold))
+                                                .foregroundColor(settings.fgColor)
+                                                .frame(width: 44, height: 44)
+                                                .contentShape(Rectangle())
+                                        }
+                                        .accessibilityLabel("Collapse Rest Timer")
+                                        .padding(.trailing, 5)
+                                    } else if sessionClient.sessionId == nil || sessionClient.peerExitInfo != nil {
                                         Button(action: handleShareTap) {
                                             Image(systemName: "person.2.fill")
                                                 .font(.system(size: 20, weight: .semibold))
@@ -452,6 +768,7 @@ struct WorkoutInProgressView: View {
                                         Color.clear
                                             .frame(width: 44, height: 44)
                                             .padding(.trailing, 5)
+                                    }
                                     }
                                 }
                                 .padding(.bottom,1)
@@ -477,37 +794,67 @@ struct WorkoutInProgressView: View {
                                 .padding(.top,5)
                                 .scaleEffect(popScaleEffect)
                             }
-                            .frame(height: 163)
+                            .frame(height: headerBlockHeight)
+                            // Collapsed mid-rest, the small timer takes this
+                            // place (overlay below); the block stays laid out
+                            // so nothing moves when it comes back.
+                            .opacity(showsCollapsedRest ? 0 : 1)
+                            .allowsHitTesting(!showsCollapsedRest)
+                            .accessibilityHidden(showsCollapsedRest)
                             
-                            Spacer()
-                            if timerEnabled {
-                                let nextSet = findNextIncompleteSet()
-                                BreakTimerView(
-                                    durationSeconds: selectedBreakDuration,
-                                    timerVisible: $timerVisible,
-                                    nextExerciseName: nextSet?.exerciseName,
-                                    nextSetDescription: nextSet?.setDescription,
-                                    onExpired: {
-                                        // do NOT cancel the pending notification on natural expiry —
-                                        // it has either already fired or is about to, and cancelling
-                                        // would race against system delivery.
-                                        // do NOT notify the watch either — the watch fires its own
-                                        // haptic at the same deadline; sending `timerDismissed` here
-                                        // would cancel its expiry task before the haptic plays.
-                                        dismissBreakTimerView(cancelPendingNotification: false,
-                                                              notifyWatch: false)
-                                    },
-                                    onCancelTapped: {
-                                        dismissBreakTimerView()
-                                    },
-                                    isSmallScreen: isSmallScreen
+                            if usesRestBand {
+                                restBand
+                                    .frame(height: restBandHeight)
+                            }
+                            // The floating panel is sized to its contents
+                            // exactly; the default minimum would push the
+                            // title block up 4pt.
+                            Spacer(minLength: usesFloatingHeader ? 0 : nil)
+                            if timerEnabled && !isRegularWidth && !isRestPanelCollapsed {
+                                breakTimer(
+                                    axis: .vertical,
+                                    ringDiameter: isSmallScreen ? 200 : min(containerSize.width * 0.60, 260),
+                                    showsCancelButton: !isSmallScreen && !usesSystemToolbar,
+                                    onToggleCollapsed: collapseSitsInHeader ? nil : { setRestPanelCollapsed(true) }
                                 )
                             }
                         }
                         .frame(height: topToolBarHeight)
+                        // Collapsed mid-rest: a small ring + Up Next in the
+                        // title block's place, below the status bar on the
+                        // full-width bar. Its leading edge lines up with the
+                        // cards' content and its chevron with their ellipsis.
+                        .overlay {
+                            if showsCollapsedRest {
+                                breakTimer(
+                                    axis: .horizontal,
+                                    ringDiameter: collapsedRingDiameter,
+                                    // Skip sits here unless the side column has it
+                                    // (with custom bars the header's own X is hidden).
+                                    showsCancelButton: !usesSystemToolbar,
+                                    isCollapsed: true,
+                                    onToggleCollapsed: { setRestPanelCollapsed(false) }
+                                )
+                                .modifier(ShakeEffect(animatableData: usesFloatingHeader ? 0 : lockedTapShake))
+                                .padding(.leading, cardContentInset)
+                                .padding(.trailing, cardContentInset + controlCentreInset - collapseToggleSize / 2)
+                                .padding(.top, usesFloatingHeader ? 0 : safeAreaTop)
+                                .padding(.horizontal, usesFloatingHeader ? 0 : 15)
+                            }
+                        }
         //                .padding(.bottom, 15)
                         .background(BlurView(style: .systemChromeMaterial))
                         .cornerRadius(topToolBarCornerRadius)
+                        .modifier(ShakeEffect(animatableData: usesFloatingHeader ? lockedTapShake : 0))
+                        .padding(.horizontal, usesFloatingHeader ? 15 : 0)
+                        .padding(.top, usesFloatingHeader ? floatingHeaderTop : 0)
+                        // Cards scrolling up pass under the floating panel
+                        // (same width); above it, hide them behind black.
+                        .background(alignment: .top) {
+                            if usesFloatingHeader {
+                                Color.black.frame(height: floatingHeaderTop)
+                            }
+                        }
                         
                         Spacer()
                     }
@@ -518,23 +865,19 @@ struct WorkoutInProgressView: View {
                     // OPTED OUT of keyboard avoidance via
                     // `.ignoresSafeArea(.keyboard)` so the keyboard
                     // covers it instead of pushing it up.
-                    WorkoutBottomToolbarView(
-                        exerciseEditorIsPresented: $exerciseEditorIsPresented,
-                        reorderDeleteViewPresented: $reorderDeleteViewPresented,
-                        isDoneCheckMarkVisible: isDoneCheckMarkVisible,
-                        timerEnabled: timerEnabled,
-                        exerciseCount: planViewModel.activePlan.exercises.count,
-                        onAddTapped: {
-                            exerciseViewModel.activeExercise = Exercise()
-                            exerciseViewModel.activeExerciseMode = .add
-                            exerciseEditorIsPresented = true
-                        },
-                        onDoneTapped: {
-                            showFinishConfirmation = true
-                        }
-                    )
-                    .edgesIgnoringSafeArea(.bottom)
-                    .ignoresSafeArea(.keyboard)
+                    if !usesSystemToolbar {
+                        WorkoutBottomToolbarView(
+                            isDoneCheckMarkVisible: isDoneCheckMarkVisible,
+                            timerEnabled: timerEnabled,
+                            onAddTapped: presentAddExercise,
+                            onDoneTapped: {
+                                showFinishConfirmation = true
+                            },
+                            onEditTapped: presentReorderDelete
+                        )
+                        .edgesIgnoringSafeArea(.bottom)
+                        .ignoresSafeArea(.keyboard)
+                    }
 
                     // Chat container: rendered as a separate sibling so
                     // its position is decoupled from the 3-button row.
@@ -583,6 +926,18 @@ struct WorkoutInProgressView: View {
                         .ignoresSafeArea(.keyboard)
                     }
                 }
+                .frame(width: bookFold?.frame.minX)
+                if let bookFold {
+                    Color.clear
+                        .frame(width: bookFold.frame.width)
+                }
+                if usesRestPane {
+                    restPane
+                        .frame(width: bookFold == nil ? restPaneWidth : nil)
+                }
+                }
+                .readingFold(into: $fold)
+                .readingFold(into: $hinge, includingInactive: true)
                 .opacity(isWorkoutOpacityFull ? 1 : 0)
                 .background(.black)
                 .onAppear {
@@ -639,16 +994,17 @@ struct WorkoutInProgressView: View {
             CollabStatusBanner()
                 .padding(.top, 60)
         }
-        .background(
-            // Capture the actual top safe-area inset so the chat panel's
-            // expanded top edge can match the first exercise row's y
-            // position exactly (= safeAreaTop + 118pt scroll spacer).
-            GeometryReader { proxy in
-                Color.clear.onAppear {
-                    safeAreaTop = proxy.safeAreaInsets.top
-                }
-            }
-        )
+        // Track the actual top safe-area inset so the header clears the
+        // status bar and the chat panel's expanded top edge can match the
+        // first exercise row's y position exactly (= safeAreaTop + 118pt
+        // scroll spacer). Tracked, not read once on appear: on iPhone Duo the
+        // window resizes in place when it opens or closes, and the inset
+        // changes with it (and again when the system toolbar shows).
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.safeAreaInsets.top
+        } action: { top in
+            safeAreaTop = top
+        }
         .disabled(isWorkoutDone)
         .alert(
             sessionClient.sessionId != nil ? "Leave Session?" : "Cancel Workout?",
@@ -693,6 +1049,28 @@ struct WorkoutInProgressView: View {
             WorkoutWithFriendView(activeWorkoutPlan: planViewModel.activePlan)
                 .environment(\.colorScheme, .dark)
         }
+        // One editor sheet for every way in (Add, exercise name, set row).
+        // It used to be attached once per exercise card plus once in the
+        // bottom toolbar, all bound to the same flag; the toolbar's copy
+        // also vanished with the bar in the iPhone Duo's side column.
+        // Each sheet sits on its own background view: chained onto the
+        // sheets above, they never presented (CLAUDE.md: two presentations
+        // of the same flavor on one view conflict).
+        .background(
+            Color.clear
+                .sheet(isPresented: $exerciseEditorIsPresented) {
+                    ExerciseEditorView(focusNameOnAppear: focusNameFieldOnEdit)
+                        .environment(\.colorScheme, .dark)
+                }
+        )
+        .background(
+            Color.clear
+                .sheet(isPresented: $reorderDeleteViewPresented) {
+                    ReorderDeleteView(mode: .exercise)
+                        .presentationDetents([.medium, .large], selection: $reorderDetent)
+                        .environment(\.colorScheme, .dark)
+                }
+        )
         .onAppear {
             // Broadcast my starting position so the peer's avatar column
             // shows me at the first incomplete set right away.
@@ -793,6 +1171,130 @@ struct WorkoutInProgressView: View {
         }
     }
 
+    private func setCircleAccessibilityLabel(exerciseIndex: Int, setIndex: Int) -> String {
+        let exercise = planViewModel.activePlan.exercises[exerciseIndex]
+        let done = exercise.sets[setIndex].completed
+        return "\(done ? "Undo" : "Complete") Set \(setIndex + 1), \(exercise.name)"
+    }
+
+    // MARK: Rest timer placements (iPhone Duo)
+
+    /// About 40% of the window: wide enough for the ring and Up Next, and
+    /// the list keeps at least phone width.
+    private var restPaneWidth: CGFloat {
+        min(400, max(320, containerSize.width * 0.38))
+    }
+
+    private func breakTimer(axis: BreakTimerView.Axis,
+                            ringDiameter: CGFloat,
+                            showsCancelButton: Bool,
+                            isCollapsed: Bool = false,
+                            onToggleCollapsed: (() -> Void)? = nil) -> some View {
+        let nextSet = findNextIncompleteSet()
+        return BreakTimerView(
+            durationSeconds: selectedBreakDuration,
+            endDate: breakTimerEndDate ?? Date().addingTimeInterval(TimeInterval(selectedBreakDuration)),
+            timerVisible: $timerVisible,
+            nextExerciseName: nextSet?.exerciseName,
+            nextSetDescription: nextSet?.setDescription,
+            onExpired: {
+                // do NOT cancel the pending notification on natural expiry —
+                // it has either already fired or is about to, and cancelling
+                // would race against system delivery.
+                // do NOT notify the watch either — the watch fires its own
+                // haptic at the same deadline; sending `timerDismissed` here
+                // would cancel its expiry task before the haptic plays.
+                dismissBreakTimerView(cancelPendingNotification: false,
+                                      notifyWatch: false)
+            },
+            onCancelTapped: {
+                dismissBreakTimerView()
+            },
+            ringDiameter: ringDiameter,
+            showsCancelButton: showsCancelButton,
+            axis: axis,
+            centersVertically: usesRestPane,
+            isCollapsed: isCollapsed,
+            onToggleCollapsed: onToggleCollapsed
+        )
+    }
+
+    /// The collapsed rest panel's ring.
+    private let collapsedRingDiameter: CGFloat = 60
+    /// Small screens with the custom header: the expanded panel is full to
+    /// its bottom edge, so the collapse chevron goes up into the header
+    /// opposite the X (which moved there for the same reason).
+    private var collapseSitsInHeader: Bool { isSmallScreen && !usesSystemToolbar }
+    /// The collapse / expand chevron's drawn circle (BreakTimerView).
+    private let collapseToggleSize: CGFloat = 30
+    /// An exercise card's padding: the collapsed timer's content lines up
+    /// with the cards' content below it.
+    private let cardContentInset: CGFloat = 17
+
+    private var lockedTapShake: CGFloat { CGFloat(lockedSetTapCount) }
+
+    /// A tap on a checkbox the rest has locked (the list is browsable
+    /// mid-rest: collapsed panel, or the open Duo): shake the timer, buzz,
+    /// and tell VoiceOver why nothing was ticked.
+    private func rejectLockedSetTap() {
+        withAnimation(.linear(duration: 0.4)) {
+            lockedSetTapCount += 1
+        }
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        AccessibilityNotification.Announcement("Locked until the rest ends").post()
+    }
+
+    /// Shrinks the compact rest panel to header height so the list can be
+    /// browsed mid-rest, or grows it back. The timer runs on either way.
+    private func setRestPanelCollapsed(_ collapsed: Bool) {
+        withAnimation(.easeInOut(duration: settings.animationStandard)) {
+            isRestPanelCollapsed = collapsed
+            scrollViewScaleEffect = collapsed ? 1.0 : 0.95
+            scrollViewVisible = collapsed
+        }
+    }
+
+    /// Regular width, wide: the timer while resting, Up Next otherwise, so
+    /// the pane never appears or vanishes under the list.
+    private var restPane: some View {
+        ZStack {
+            if timerEnabled {
+                breakTimer(axis: .vertical,
+                           ringDiameter: min(restPaneWidth * 0.68, 260),
+                           showsCancelButton: !usesSystemToolbar)
+                    .modifier(ShakeEffect(animatableData: lockedTapShake))
+            } else {
+                UpNextPanel(next: findNextIncompleteSet(),
+                            percentCompleted: percentCompleted,
+                            axis: .vertical)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            BlurView(style: .systemChromeMaterial)
+                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 30, bottomLeadingRadius: 30))
+                .ignoresSafeArea()
+        )
+    }
+
+    /// Regular width, tall: the same two states as a band under the title.
+    private var restBand: some View {
+        ZStack {
+            if timerEnabled {
+                breakTimer(axis: .horizontal,
+                           ringDiameter: min(240, restBandHeight - 48),
+                           showsCancelButton: !usesSystemToolbar)
+                    .modifier(ShakeEffect(animatableData: lockedTapShake))
+            } else {
+                UpNextPanel(next: findNextIncompleteSet(),
+                            percentCompleted: percentCompleted,
+                            axis: .horizontal)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     /// Handles a tap on a set's completion circle. Extracted from the Button
     /// action closure in the view body — the flow is non-trivial:
     ///  1. Predict whether toggling this set to completed will start a break
@@ -809,6 +1311,9 @@ struct WorkoutInProgressView: View {
     /// in `.log` mode against the tapped exercise. `focusName` is set true
     /// only by the name-text pathway so the keyboard comes up automatically.
     private func openExerciseLogEditor(exerciseIndex: Int, focusName: Bool) {
+        // Mid-rest the list is for browsing only (it is hit-test-off then,
+        // and this covers VoiceOver, which activates regardless).
+        guard !isScrollViewDisabled else { return }
         exerciseViewModel.activeExerciseMode = .log
         exerciseViewModel.activeExercise = planViewModel.activePlan.exercises[exerciseIndex]
         exerciseViewModel.activeExerciseIndex = exerciseIndex
@@ -889,12 +1394,11 @@ struct WorkoutInProgressView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             guard !isWorkoutDone else { return }
             withAnimation(.easeInOut(duration: settings.animationStandard)) {
-                scrollViewScaleEffect = 0.95
+                // Regular width keeps the list beside the timer, unscaled.
+                scrollViewScaleEffect = isRegularWidth ? 1.0 : 0.95
                 scrollViewVisible = false
-                // 0.8 is the break-timer expansion factor — fills 80% of screen
-                // height on every device. Animation endpoint; keep proportional.
-                topToolBarHeight = screenHeight * 0.8
-                topToolBarCornerRadius = 30
+                isRestPanelExpanded = true
+                isRestPanelCollapsed = false
                 timerEnabled = true
                 breakTimerEndDate = Date().addingTimeInterval(TimeInterval(perGapDuration))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -904,6 +1408,9 @@ struct WorkoutInProgressView: View {
                     }
                 }
             }
+            // Scheduled here, once, not when BreakTimerView appears: the view
+            // is rebuilt whenever the iPhone Duo opens or closes mid-rest.
+            BreakTimerView.scheduleRestNotification(after: perGapDuration)
             updateLiveActivity()
             if let endDate = breakTimerEndDate {
                 let nextSetForWatch = findNextIncompleteSet()
@@ -1139,7 +1646,7 @@ extension WorkoutInProgressView {
         // first exercise row and the top toolbar. The first exercise's
         // top is at `safeAreaTop + 118` (118pt scroll spacer below the
         // safe area inset that ScrollView automatically inserts).
-        let firstExerciseTop = safeAreaTop + 118
+        let firstExerciseTop = safeAreaTop + 118 + restBandHeight
         let target = opening
             ? max(200, screenHeight - firstExerciseTop - bottomToolbarHeight - chatRowExtraHeight)
             : 0
@@ -1177,8 +1684,8 @@ extension WorkoutInProgressView {
                 }
                 timerEnabled = false       // removes BreakTimerView from view tree → its onDisappear cancels its timer subscription
                 breakTimerEndDate = nil
-                topToolBarHeight = 163
-                topToolBarCornerRadius = 0
+                isRestPanelExpanded = false
+                isRestPanelCollapsed = false   // every rest starts expanded
                 // Clear the rest-adjustment hint and let recompute resolve
                 // the avatar back to the first incomplete set.
                 restingForSet = nil
@@ -1544,33 +2051,40 @@ extension WorkoutInProgressView {
 
     /// The horizontal rest-break row that sits between set rows (within an
     /// exercise) and at the bottom of every exercise card except the last
-    /// (between exercises). Peer / user connector columns + "Rest (Xs)"
-    /// label. Wrapped in a Button so tapping anywhere on the row opens
+    /// (between exercises). "Rest (Xs)" label + peer / user connector
+    /// columns, right-justified like the set rows. Wrapped in a Button so tapping anywhere on the row opens
     /// the break-duration picker — replaces the timer icon that used to
     /// live in the top toolbar.
     @ViewBuilder
     private func restBreakRow(exerciseIndex: Int, setIndex: Int) -> some View {
         let displayDuration = breakDurationForGap(exerciseIndex: exerciseIndex, setIndex: setIndex)
-        Button(action: { showTimerSettings = true }) {
+        Button(action: {
+            // Browsing mid-rest: the list's rows are read-only.
+            guard !isScrollViewDisabled else { return }
+            showTimerSettings = true
+        }) {
+            // Mirrors the set row: label right-justified, then the
+            // connector(s) under the checkbox column(s).
             HStack(spacing: 0) {
-                if sessionClient.isPaired {
-                    restConnectorColumn()
-                        .padding(.trailing, 8)
-                }
-                restConnectorColumn()
-                    .padding(.trailing, 16)
+                Spacer()
                 Text("Rest ( \(displayDuration)s )")
                     .font(.system(size: 14))
                     .fontWeight(.bold)
                     .foregroundColor(darkGray)
                     .padding(.vertical, 15)
-                    .padding(.leading, 3)
-                Spacer()
+                if sessionClient.isPaired {
+                    restConnectorColumn()
+                        .padding(.leading, setTextToControlGap)
+                }
+                restConnectorColumn()
+                    .padding(.leading, sessionClient.isPaired ? peerToMyControlGap : setTextToControlGap)
+                    .padding(.trailing, controlTrailingInset)
             }
             .frame(height: restRowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .allowsHitTesting(!isScrollViewDisabled)
     }
 
     /// The line-dot-line connector rendered between successive set rows as a
@@ -1601,12 +2115,10 @@ extension WorkoutInProgressView {
                     .fontWeight(.bold)
                     .foregroundColor(Color.gray)
                     .padding(.top, 1)
-                    .padding(.trailing, 8)
                 Circle()
                     .stroke(lineWidth: 2)
                     .frame(width: setButtonSize, height: setButtonSize)
                     .foregroundColor(Color.gray)
-                    .padding(.trailing, 8)
             }
             .opacity(0.5)
         } else {
@@ -1614,7 +2126,6 @@ extension WorkoutInProgressView {
                 .stroke(lineWidth: 2)
                 .frame(width: setButtonSize, height: setButtonSize)
                 .foregroundColor(Color.gray)
-                .padding(.trailing, 8)
         }
     }
 

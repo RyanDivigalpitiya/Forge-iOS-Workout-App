@@ -35,7 +35,7 @@ struct ReorderDeleteView: View {
                     .resizable()
                     .frame(width: 18, height: 18)
                 
-                Text("te delete")
+                Text("to delete")
                     .fontWeight(.bold)
                     .padding(.top,0)
             }

@@ -7,16 +7,15 @@ struct ForgeApp: App {
     @StateObject private var healthManager = WorkoutHealthManager()
 
     init() {
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
-            if let error = error {
-                // Handle error here.
-                print("Error requesting notifications authorization: \(error)")
-            }
-            if granted {
-                print("Notification permissions granted")
-            } else {
-                print("Notification permissions denied")
+        QALaunchOptions.seedMockDataIfRequested()
+
+        if !QALaunchOptions.isActive {
+            let center = UNUserNotificationCenter.current()
+            center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
+                if let error = error {
+                    Log.debug("[Forge] Notification authorization error: \(error)")
+                }
+                Log.debug("[Forge] Notification permissions \(granted ? "granted" : "denied")")
             }
         }
 
@@ -35,7 +34,9 @@ struct ForgeApp: App {
                 .environmentObject(GlobalSettings.shared)
                 .environment(\.colorScheme, .dark)
                 .onAppear {
-                    healthManager.requestAuthorization()
+                    if !QALaunchOptions.isActive {
+                        healthManager.requestAuthorization()
+                    }
                 }
         }
     }

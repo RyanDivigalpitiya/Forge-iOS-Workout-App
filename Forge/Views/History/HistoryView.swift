@@ -19,6 +19,11 @@ struct HistoryView: View {
 
     @Environment(\.dismiss) private var dismiss
 
+    /// True when Home shows this beside the History list (regular width,
+    /// the iPhone Duo's inner display) rather than in a sheet: no
+    /// NavigationStack of its own and no Dismiss bar.
+    var isEmbedded: Bool = false
+
     private enum HistoryTab: String, CaseIterable, Identifiable {
         case mostRecent = "Most Recent"
         case fullHistory = "Full History"
@@ -29,54 +34,62 @@ struct HistoryView: View {
 
     var body: some View {
 
-        let completedWorkout = completedWorkoutsViewModel.activePlan
-
-        NavigationStack {
-            VStack(spacing: 0) {
-                header(for: completedWorkout)
-                statsRow(for: completedWorkout)
-                tabPicker
-                    .padding(.horizontal, 30)
-                    .padding(.top, 12)
-                    .padding(.bottom, 4)
-                TabView(selection: $selectedTab) {
-                    ScrollView {
-                        mostRecentTab(for: completedWorkout)
-                    }
-                    .tag(HistoryTab.mostRecent)
-
-                    ScrollView {
-                        FullHistoryTab(workout: completedWorkout)
-                    }
-                    .tag(HistoryTab.fullHistory)
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .ignoresSafeArea(.container, edges: .bottom)
-                .animation(.easeInOut(duration: 0.25), value: selectedTab)
-            }
-            .toolbar {
-                ToolbarItemGroup(placement: .bottomBar) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        HStack {
-                            Image(systemName: "chevron.down")
-                                .resizable()
-                                .frame(width: 15, height: 9)
-                                .padding(.trailing, 3)
-                            Text("Dismiss")
+        if isEmbedded {
+            historyContent
+                .background(.black)
+        } else {
+            NavigationStack {
+                historyContent
+                    .toolbar {
+                        ToolbarItemGroup(placement: .bottomBar) {
+                            Button {
+                                dismiss()
+                            } label: {
+                                HStack {
+                                    Image(systemName: "chevron.down")
+                                        .resizable()
+                                        .frame(width: 15, height: 9)
+                                        .padding(.trailing, 3)
+                                    Text("Dismiss")
+                                }
+                            }
+                            .padding(5)
+                            .padding(.horizontal, 10)
+                            .font(.headline)
+                            .fontWeight(.bold)
+                            .foregroundColor(settings.fgColor)
                         }
                     }
-                    .padding(5)
-                    .padding(.horizontal, 10)
-                    .font(.headline)
-                    .fontWeight(.bold)
-                    .foregroundColor(settings.fgColor)
-                }
             }
+            .background(.black)
         }
-        .background(.black)
+    }
 
+    private var historyContent: some View {
+        let completedWorkout = completedWorkoutsViewModel.activePlan
+
+        return VStack(spacing: 0) {
+            header(for: completedWorkout)
+            statsRow(for: completedWorkout)
+            tabPicker
+                .padding(.horizontal, 30)
+                .padding(.top, 12)
+                .padding(.bottom, 4)
+            TabView(selection: $selectedTab) {
+                ScrollView {
+                    mostRecentTab(for: completedWorkout)
+                }
+                .tag(HistoryTab.mostRecent)
+
+                ScrollView {
+                    FullHistoryTab(workout: completedWorkout)
+                }
+                .tag(HistoryTab.fullHistory)
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .ignoresSafeArea(.container, edges: .bottom)
+            .animation(.easeInOut(duration: 0.25), value: selectedTab)
+        }
     }
 
     @ViewBuilder
