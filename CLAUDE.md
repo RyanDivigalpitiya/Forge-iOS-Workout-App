@@ -4,7 +4,7 @@ Guidance for Claude Code in this repository.
 
 ## Project Overview
 
-Forge — minimal native iOS weightlifting app (SwiftUI, Swift 5). Only system frameworks (SwiftUI, Combine, UIKit, UserNotifications, ActivityKit, WidgetKit, HealthKit, WatchConnectivity). Dark-mode only. Apple Watch companion (haptic break-timer alerts) + self-hosted Swift server (`server/`) for collab. Flow: History → Plan Selector → Active Workout → History.
+Forge — minimal native iOS weightlifting app (SwiftUI, Swift 5). Only system frameworks (SwiftUI, Combine, UIKit, UserNotifications, ActivityKit, WidgetKit, HealthKit, WatchConnectivity). Dark-mode only. Apple Watch companion (haptic break-timer alerts) + self-hosted Swift server (`server/`) for collab. Flow: History → Plan Selector → Active Workout → History. History's menu also opens Body Weight, Progress Photos, Meal Plans and Settings.
 
 ## Build, Run & Test
 
@@ -28,10 +28,12 @@ xcodebuild test -project Forge.xcodeproj -scheme Forge \
 - `ExerciseViewModel` — active exercise state during editing
 - `WorkoutHealthManager` — HealthKit auth, live workout sessions (iOS 26+), manual saves
 - `GlobalSettings.shared` — theming singleton, also `@EnvironmentObject` for reactive theme
+- `BodyWeightViewModel`, `ProgressPhotosViewModel` — History menu's Body Weight and Progress Photos
+- `MealPlanViewModel` — Meal Plans: targets, the day's meals, the saved-food library (see "Meal Plans" below)
 
 All ViewModels are `ObservableObject` with `@Published`.
 
-**Persistence:** UserDefaults + JSON `Codable`. Keys: `"workoutPlans"`, `"completedWorkouts"`, `"breakDurationSeconds"`, `"colorTheme"`, `"collabProfile"`. `PlanViewModel`/`CompletedWorkoutsViewModel` accept `userDefaults:` for test isolation.
+**Persistence:** UserDefaults + JSON `Codable`. Keys: `"workoutPlans"`, `"completedWorkouts"`, `"breakDurationSeconds"`, `"colorTheme"`, `"collabProfile"`, `"bodyWeightEntries"`, `"mealTargets"`, `"mealPlan"`, `"foodLibrary"`. `PlanViewModel`/`CompletedWorkoutsViewModel`/`BodyWeightViewModel`/`MealPlanViewModel` accept `userDefaults:` for test isolation.
 
 **Theming:** `GlobalSettings.shared`. `fgColor` from `@Published colorTheme` (persisted via Combine sink — **not** `didSet`, which breaks `objectWillChange`). Six themes, default red `#FF436B`. Bg `#161616`. Use `settings.fgColor` directly. Constants: `darkGray`, `editorDarkGray`, `buttonCircleBgColor`, `setButtonSize`, `setsFontSize`, `setsSpacing`, `bottomToolbarHeight`, `cornerRadiusSmall/Medium/Large` (5/8/16), `animationQuick/Standard/Slow` (0.2/0.5/1.0). `breakDuration` UserDefaults-backed (default 60s, 5–300s).
 
@@ -168,6 +170,19 @@ Two layouts, not one per pose: compact width (every iPhone, and the Duo closed �
 - **Several `.sheet`s on the workout view:** chaining a new one after the existing three never presented — the editor and reorder sheets each sit on their own `Color.clear` background view.
 - **Simulator QA.** Make your own "iPhone Duo" simulator (leave other sessions' simulators alone); it boots closed. Poses need a UI test: `XCUIDevice.shared.hinge.angle` in **radians** (Xcode 27.3 beta), reach 0/π from ≥10° away. A standalone XcodeGen UI-test project can drive Forge by bundle id (`XCUIApplication(bundleIdentifier:)`) with `-ForgeQA`; screenshot a display with `simctl io <udid> screenshot --display=<port uuid>` (inner = 2007 px wide port, outer = 1398).
 
+## Meal Plans
+
+History menu → Meal Plans (`Forge/Views/Meals/`). Plans what goes in each meal against daily calorie and macro targets; nothing is logged. Design canvas: https://claude.ai/artifact/9h6RBfQyWVrFnCJ82g5uxe. Decisions and their reasons: `meal-plans-plan.md`.
+
+- **Model** (`Forge/Data Model/Macros.swift`, `MealTargets.swift`, `MealPlan.swift`): `Macros` (calories + grams of protein, carbs, fat) indexed by `MacroKind`; `MealTargetsSettings` (meal count, weight lb, height cm, `WeightGoal`, weekly rate lb, protein g/lb, one `MealTarget` per meal with `locked`); `Food` (library: name, `ServingSize` amount + `ServingUnit`, macros in that serving, `lastUsed`); `MealFood` (a COPY of a food in a meal with `foodId` back to the library and its own `amount`); `Meal` (name + foods). The day plan is `[Meal?]`, one per slot. Units convert within mass (g, oz), volume (ml, cup, tbsp, tsp) or count (piece), never across.
+- **Maths, in one place:** `MealTargetsCalculator` (`Forge/View Model/`). Mifflin–St Jeor for a man with age fixed at 30, × 1.55, ± 500 cal/day per lb/week, 1,500 floor; protein = g/lb × weight; fat = 25% of calories, never under 0.3 g/lb; carbs the rest. Meals split evenly in notches (5 cal, 1 g), remainders to the earliest. `adjust` moves one meal a notch and one unlocked other the opposite way (most of that column on a raise, least on a cut, ties to the earliest); with none unlocked the sum stops matching and the UI shows the mismatch row + leave alert. Changing steps 1–3 keeps locked meals and re-splits the rest. On target = within 5%, never stricter than ±20 cal / ±2 g. Every screen calls these; don't recompute elsewhere.
+- **`MealPlanViewModel`** persists each of targets / plan / library to its own key. Fail loud: data that won't decode sets `loadError` (banner on Meal Plans) and that key is never written over. `updateFood` refreshes every meal copy with that `foodId` (amounts kept; reset to one serving if the serving moved to another kind of unit); `deleteFood` leaves meal copies alone.
+- **Meal editor** is a full-screen cover editing a draft `Meal`; Cancel discards, Save writes. Food card steppers move one macro by 10 cal / 1 g by rescaling that food's amount (`MealFood.step`), so the other macros follow; a macro the food has none of is inert. Add Food is one sheet that morphs History → New/Edit Entry → Choose Amount (detents animate with the stage) and returns to History after an add, so several foods go in per visit.
+- **No wheels in a scrolling page.** Set Meal Targets uses `StepperWheel` (a wheel's look driven by − / + with hold-to-repeat, VoiceOver adjustable) for step 1 and every meal target: real wheels there sat in the scroll path and a swipe meant to scroll spun the weight. Real `Picker(.wheel)`s are fine in the Add Food sheet (New Entry macros, Choose Amount).
+- **Removed slot.** Set Meal Targets can be opened from a meal's own editor; if the meal count drops below that slot the editor shows a warning and refuses Save rather than dropping the meal.
+- **Duo:** width ≥ 760 (open, wide) splits Meal Plans (list | selected meal), Set Meal Targets (steps | targets) and the editor (header | food cards); width ≥ 600 (open, tall) puts steps 2–3, meal targets and food cards in two columns. The editor uses system bars when bars are vertical or width is regular, else the drawn footer. Closed, the side column's clock draws over a sheet that spans it: `AddFoodSheet` reads the trailing safe-area inset before `forgeSheetSpansSideColumn()` and keeps its title row and tabs clear of it.
+- **On target colour** is green `#6BE38F` (white on the green theme so the states never match); off target is `settings.fgColor`. A check or a signed number always goes with the colour.
+
 ## Timer & Notification System
 
 - Workout start countdown: 3s, skippable. `StartingCountdownView` signals via `onCompletion`.
@@ -185,11 +200,11 @@ User-initiated dismiss paths (X button, finish/cancel) leave both flags `true` �
 
 - Framework: Swift Testing (`import Testing`, `@Test`, `#expect`). Not XCTest.
 - Target: `ForgeTests/` (`PBXFileSystemSynchronizedRootGroup`).
-- Suites: `ExerciseTests`, `PlanViewModelTests`, `CompletedWorkoutsViewModelTests`, `ValidationTests`, `WorkoutPlanFingerprintTests`, `SessionClientTests` and others — 162 cases in 9 suites as of 2026-12-04.
+- Suites: `ExerciseTests`, `PlanViewModelTests`, `CompletedWorkoutsViewModelTests`, `ValidationTests`, `WorkoutPlanFingerprintTests`, `SessionClientTests`, `MealTargetsCalculatorTests`, `MealPlanViewModelTests` and others — 196 cases in 11 suites as of 2026-12-13.
 - Persistence isolation: test classes touching persistence are `final class` (init/deinit = setUp/tearDown). Each gets its own `UserDefaults(suiteName: "ForgeTests.\(UUID().uuidString)")`, removes domain in `deinit`.
 - Mock data: `Forge/View Model/MockData.swift` exposes `mockWorkoutPlans` + `mockCompletedWorkouts` as module-internal globals. Tests use `@testable import Forge`.
 - The shared `Forge.xcscheme`'s `TestAction` lists ForgeTests (added 2026-12-04), so `xcodebuild test -scheme Forge -destination …` runs the suite from the command line.
-- **`-ForgeQA` launch argument (DEBUG only)** — `QALaunchOptions` overwrites the stored plans and history with the mock data and skips the notification and HealthKit prompts, so a UI test can drive a fresh simulator. Never pass it to an install that holds real data. Release ignores it.
+- **`-ForgeQA` launch argument (DEBUG only)** — `QALaunchOptions` overwrites the stored plans and history with the mock data and skips the notification and HealthKit prompts, so a UI test can drive a fresh simulator. It also seeds a planned meal day; add `-ForgeQAMealsEmpty` to start Meal Plans empty instead. Never pass it to an install that holds real data. Release ignores it.
 
 ## Subtle gotchas
 
@@ -212,6 +227,7 @@ User-initiated dismiss paths (X button, finish/cancel) leave both flags `true` �
 - [~] **UI refactor: multi-iPhone-size support** — partial. Target SE 3rd gen → 17 Pro Max, portrait-only. Outstanding: replace `UIScreen.main` in the collab screens, verify `SetView` strikethrough alignment on small/large screens, break-timer panel still uses 80% of the window's height leaving excess space on Air / Pro Max.
 - [~] **iPhone Duo redesign** — Part 1 (everything but Workout with a Friend) done and merged into `dev` 2026-12-12. Part 2: the collab screens (custom bars, chat panel, `UIScreen.main`). Design proposal: https://claude.ai/artifact/D59QzrCkJwFSKfXyZvPc18
 - [x] **Plan identity layers + same-plan collab + progress history** — `lineageId`/`fingerprint`; collab same-plan detection + positional set sync + divergence sheet; per-exercise progress visualization in `HistoryView` Full History tab.
+- [~] **Meal Plans** — built on branch `meal-plans` 2026-12-13 (targets, meals, food library with serving sizes, Duo layouts), tested in simulators; next: Ryan on his Duo, then merge into `dev`. Plan: `meal-plans-plan.md`.
 - [ ] **Advanced UI / animation polish** — final pass before TestFlight.
 - [ ] **TestFlight deployment**.
 - [ ] **App Store submission**.
