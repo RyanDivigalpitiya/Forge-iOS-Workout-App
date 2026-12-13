@@ -203,7 +203,7 @@ User-initiated dismiss paths (X button, finish/cancel) leave both flags `true` �
 
 - Framework: Swift Testing (`import Testing`, `@Test`, `#expect`). Not XCTest.
 - Target: `ForgeTests/` (`PBXFileSystemSynchronizedRootGroup`).
-- Suites: `ExerciseTests`, `PlanViewModelTests`, `CompletedWorkoutsViewModelTests`, `ValidationTests`, `WorkoutPlanFingerprintTests`, `SessionClientTests`, `MealTargetsCalculatorTests`, `MealPlanViewModelTests`, `FoodDatabaseTests` (loads the app's own CNF asset; the test host is Forge) and others — 244 cases in 12 suites as of 2026-12-13.
+- Suites: `ExerciseTests`, `PlanViewModelTests`, `CompletedWorkoutsViewModelTests`, `ValidationTests`, `WorkoutPlanFingerprintTests`, `SessionClientTests`, `MealTargetsCalculatorTests`, `MealPlanViewModelTests`, `FoodDatabaseTests` (loads the app's own CNF asset; the test host is Forge) and others — 250 cases in 12 suites as of 2026-12-13.
 - Persistence isolation: test classes touching persistence are `final class` (init/deinit = setUp/tearDown). Each gets its own `UserDefaults(suiteName: "ForgeTests.\(UUID().uuidString)")`, removes domain in `deinit`.
 - Mock data: `Forge/View Model/MockData.swift` exposes `mockWorkoutPlans` + `mockCompletedWorkouts` as module-internal globals. Tests use `@testable import Forge`.
 - The shared `Forge.xcscheme`'s `TestAction` lists ForgeTests (added 2026-12-04), so `xcodebuild test -scheme Forge -destination …` runs the suite from the command line.
@@ -222,6 +222,7 @@ User-initiated dismiss paths (X button, finish/cancel) leave both flags `true` �
 - **`Log.debug(_:)` is the project's logging channel** (`Forge/View Model/Log.swift`) — `@autoclosure` + `#if DEBUG`-guarded. Use it instead of `print` in the Forge target. `ForgeWatch` still uses bare `print`. For user-visible error surfaces, still use a banner / alert per "Fail Loud, Never Fake".
 - **`LinearGradient`'s `startPoint`/`endPoint` are NOT animatable via `withAnimation`** — wrapping endpoint changes snaps to the final state. For continuously-animating gradients, drive phase from `TimelineView(.animation) { context in ... }` recomputing endpoints from wall-clock time.
 - **`@FocusState` set during a present transition gets silently dropped.** Auto-focusing a TextField in a sheet/nav-pushed view's `.onAppear` requires a small delay (~0.4s).
+- **Xcode 27.3 beta's compiler gives up on view bodies Xcode 27.2 compiles** ("unable to type-check this expression in reasonable time"; Meal Plans' planned card once wrapped in a ZStack). The Duo build needs the beta, so build with it too, and split heavy bodies into helper functions.
 - **`Charts` is imported only by `ExerciseProgressCard`** (Full History tab). Don't pull it into `ForgeWidgets` or `ForgeWatch`. `progressSeries`/`weightPR`/`repsPR` on `CompletedWorkoutsViewModel` exclude incomplete sets per "Fail Loud, Never Fake".
 
 ## Future development roadmap
