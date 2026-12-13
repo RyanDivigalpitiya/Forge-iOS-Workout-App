@@ -43,9 +43,6 @@ enum MacroKind: Int, CaseIterable, Identifiable, Codable {
     /// One notch of a meal target (calories move in 5s, grams in 1s).
     var targetNotch: Double { self == .calories ? 5 : 1 }
 
-    /// One tap on a food card's stepper.
-    var foodStep: Double { self == .calories ? 10 : 1 }
-
     /// Calories in one gram: protein and carbs 4, fat 9 (1 for calories).
     var caloriesPerGram: Double {
         switch self {

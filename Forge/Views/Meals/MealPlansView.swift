@@ -219,7 +219,7 @@ struct MealPlansView: View {
                             .foregroundStyle(MealStyle.secondary)
                         Spacer()
                         HStack(spacing: 4) {
-                            if off == 0 { Image(systemName: "checkmark") }
+                            if off == 0 { CheckIcon(width: 14) }
                             Text(off == 0 ? "On target" : "\(off) off target")
                         }
                         .font(.system(size: 13, weight: .bold))

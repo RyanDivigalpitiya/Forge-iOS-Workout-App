@@ -293,19 +293,26 @@ struct MealTargetsCalculatorTests {
         #expect(abs(inOunces.macros.calories - 46.776) < 0.01)
     }
 
-    @Test func steppingAMacroScalesTheAmountInItsOwnUnit() {
-        var rice = MealFood(food: Food(name: "Rice", serving: ServingSize(amount: 1, unit: .cup),
-                                       perServing: Macros(calories: 205, protein: 4, carbs: 45, fat: 0)),
-                            amount: ServingSize(amount: 2, unit: .cup))
-        let moved = rice.step(.carbs, direction: 1)
-        #expect(moved)
-        #expect(rice.macros.carbs.rounded() == 91)
-        #expect(rice.amount.unit == .cup)
-        let fatMoved = rice.step(.fat, direction: 1)
-        #expect(!fatMoved, "a food with no fat has an inert fat stepper")
-        var none = rice
-        none.amount.amount = 0
-        let belowZero = none.step(.carbs, direction: -1)
-        #expect(!belowZero)
+    @Test func aServingWheelListsEveryNotchAndTheCurrentAmount() {
+        let cups = ServingUnit.cup.wheelOptions(including: 1)
+        #expect(cups.first == 10 && cups.last == 0.25)
+        #expect(cups.filter { $0 == 1 }.count == 1)
+        // An amount between notches is listed in its place.
+        let grams = ServingUnit.g.wheelOptions(including: 137.3)
+        #expect(grams.contains(137.3))
+        #expect(grams == grams.sorted(by: >))
+        // A hair off a notch stands in for that notch rather than beside it.
+        let tsp = ServingUnit.tsp.wheelOptions(including: 3.500009)
+        #expect(tsp.contains(3.500009) && !tsp.contains(3.5))
     }
+
+    @Test func changingAServingsUnitKeepsAboutTheSameAmount() {
+        #expect(ServingSize(amount: 1, unit: .cup).converted(to: .ml) == ServingSize(amount: 235, unit: .ml))
+        #expect(ServingSize(amount: 235, unit: .ml).converted(to: .cup) == ServingSize(amount: 1, unit: .cup))
+        #expect(ServingSize(amount: 100, unit: .g).converted(to: .oz) == ServingSize(amount: 3.5, unit: .oz))
+        // Never below one notch, and never across kinds of unit.
+        #expect(ServingSize(amount: 1, unit: .tsp).converted(to: .cup) == ServingSize(amount: 0.25, unit: .cup))
+        #expect(ServingSize(amount: 2, unit: .piece).converted(to: .g) == ServingSize(amount: 2, unit: .piece))
+    }
+
 }

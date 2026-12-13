@@ -87,28 +87,126 @@ struct MacroStatusChip: View {
     }
 }
 
+/// Ryan's checkmark (on target), tinted by the caller's foreground style.
+struct CheckIcon: View {
+    /// Width; the glyph is 13 × 10.
+    var width: CGFloat = 16
+
+    var body: some View {
+        Image("IconCheckmark")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: width, height: width * 10 / 13)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Ryan's chevron, pointing up (or down): "these add up into that".
+struct ChevronIcon: View {
+    var pointsDown = false
+    /// Width; the glyph is 36 × 20.
+    var width: CGFloat = 18
+    var color: Color = .white
+
+    var body: some View {
+        Image("IconChevronUp")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: width, height: width * 20 / 36)
+            .rotationEffect(.degrees(pointsDown ? 180 : 0))
+            .foregroundStyle(color)
+            .accessibilityHidden(true)
+    }
+}
+
 /// A gap from target: a check when it's exactly met, else "+2g" / "−14".
+/// With `saysDirection` the number gets a second line, "over" or "under",
+/// and the label keeps that two-line height even for the check, so a row
+/// of them lines up.
 struct MacroGapLabel: View {
     let kind: MacroKind
     let gap: Int
     let color: Color
     var size: CGFloat = 14
+    var saysDirection = false
 
     var body: some View {
         Group {
             if gap == 0 {
-                Image(systemName: "checkmark")
-                    .font(.system(size: size, weight: .heavy))
+                CheckIcon(width: size * 1.15)
+            } else if saysDirection {
+                VStack(spacing: 0) {
+                    number
+                    Text(gap < 0 ? "under" : "over")
+                        .font(.system(size: size, weight: .semibold))
+                }
             } else {
-                Text(kind.formatSigned(Double(gap)))
-                    .font(.system(size: size, weight: .bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                number
             }
         }
         .foregroundStyle(color)
-        .frame(height: size + 4)
-        .accessibilityLabel(gap == 0 ? "On target" : "\(kind.formatSigned(Double(gap))) from target")
+        .frame(height: saysDirection ? size * 2.5 : size + 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var number: some View {
+        Text(kind.formatSigned(Double(gap)))
+            .font(.system(size: size, weight: .bold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+    }
+
+    private var accessibilityText: String {
+        guard gap != 0 else { return "On target" }
+        let amount = kind == .calories ? "\(abs(gap)) calories" : "\(abs(gap)) grams"
+        return "\(amount) \(gap < 0 ? "under" : "over") target"
+    }
+}
+
+/// A white + over − stepper, for beside a wheel (a food's serving in the
+/// meal editor): white, not the theme colour, because on that screen the
+/// theme colour means "off target". Holding a half repeats it.
+struct VerticalStepper: View {
+    let label: String
+    var canIncrease = true
+    var canDecrease = true
+    let onPlus: () -> Void
+    let onMinus: () -> Void
+
+    @EnvironmentObject var settings: GlobalSettings
+    private let haptic = UIImpactFeedbackGenerator(style: .light)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            half("plus", "More \(label)", enabled: canIncrease, action: onPlus)
+            Rectangle()
+                .fill(.black.opacity(0.18))
+                .frame(width: 22, height: 1)
+            half("minus", "Less \(label)", enabled: canDecrease, action: onMinus)
+        }
+        .frame(width: 56)
+        .background(.white, in: RoundedRectangle(cornerRadius: settings.cornerRadiusSmall, style: .continuous))
+    }
+
+    private func half(_ symbol: String, _ a11y: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            haptic.impactOccurred()
+            action()
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(.black)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .buttonRepeatBehavior(.enabled)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.3)
+        .accessibilityLabel(a11y)
     }
 }
 

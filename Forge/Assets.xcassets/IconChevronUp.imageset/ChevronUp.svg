@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Ryan's "Arrow Chevron.svg" (Temp/Icons, 2026-12-13), the same polygon
+     redrawn without its export transform: that rotated the shape about
+     (2012.58, 879), far outside the 36 x 20 box, so it rendered blank. -->
+<svg width="36px" height="20px" viewBox="0 0 36 20" version="1.1" xmlns="http://www.w3.org/2000/svg">
+    <polygon fill="#FFFFFF" fill-rule="evenodd" points="18.0 0.6315 34.849 10.4425 34.849 19.3685 18.0 9.5695 1.151 19.3685 1.151 10.4425"></polygon>
+</svg>

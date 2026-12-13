@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Add Food, one sheet that morphs between stages: History (search saved
 /// foods), New Entry / Edit Entry (name, serving size, macros in that
-/// serving), and Choose Amount (how much of a food goes in the meal).
+/// serving), and Choose Amount (how much of a food goes in the meal; once
+/// it's in, the food card's serving wheel changes it).
 /// After a food is added the sheet returns to History, so several foods can
 /// go in without reopening it.
 struct AddFoodSheet: View {
@@ -13,8 +14,6 @@ struct AddFoodSheet: View {
         /// From a food card's pencil. `library` is nil when the saved food has
         /// been deleted: then only the meal's copy changes.
         case editEntry(MealFood, library: Food?)
-        /// From a food card's amount.
-        case changeAmount(MealFood)
     }
 
     enum Stage: Hashable { case history, newEntry, editEntry, amount }
@@ -23,7 +22,6 @@ struct AddFoodSheet: View {
     var onAdd: (MealFood) -> Void = { _ in }
     var onFoodUpdated: (Food) -> Void = { _ in }
     var onCopyEdited: (MealFood) -> Void = { _ in }
-    var onAmountChanged: (UUID, ServingSize) -> Void = { _, _ in }
 
     @EnvironmentObject var mealPlan: MealPlanViewModel
     @EnvironmentObject var settings: GlobalSettings
@@ -76,13 +74,11 @@ struct AddFoodSheet: View {
     init(mode: Mode,
          onAdd: @escaping (MealFood) -> Void = { _ in },
          onFoodUpdated: @escaping (Food) -> Void = { _ in },
-         onCopyEdited: @escaping (MealFood) -> Void = { _ in },
-         onAmountChanged: @escaping (UUID, ServingSize) -> Void = { _, _ in }) {
+         onCopyEdited: @escaping (MealFood) -> Void = { _ in }) {
         self.mode = mode
         self.onAdd = onAdd
         self.onFoodUpdated = onFoodUpdated
         self.onCopyEdited = onCopyEdited
-        self.onAmountChanged = onAmountChanged
         switch mode {
         case .add:
             _stage = State(initialValue: .history)
@@ -99,15 +95,6 @@ struct AddFoodSheet: View {
             _detent = State(initialValue: .large)
             _entry = State(initialValue: draft)
             _editReturnsToHistory = State(initialValue: false)
-            _amount = State(initialValue: item.amount)
-            _amountReturnsToHistory = State(initialValue: false)
-        case .changeAmount(let item):
-            _stage = State(initialValue: .amount)
-            _detent = State(initialValue: Self.amountDetent)
-            _entry = State(initialValue: EntryDraft())
-            _editReturnsToHistory = State(initialValue: false)
-            _amountFood = State(initialValue: Food(id: item.foodId, name: item.name, serving: item.serving,
-                                                   perServing: item.perServing))
             _amount = State(initialValue: item.amount)
             _amountReturnsToHistory = State(initialValue: false)
         }
@@ -153,9 +140,7 @@ struct AddFoodSheet: View {
         switch stage {
         case .history, .newEntry: return "Add Food"
         case .editEntry: return "Edit Entry"
-        case .amount:
-            if case .changeAmount = mode { return "Change Amount" }
-            return "Choose Amount"
+        case .amount: return "Choose Amount"
         }
     }
 
@@ -512,16 +497,12 @@ struct AddFoodSheet: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(MealStyle.titleGrey)
                 WheelStepperColumn(label: "Amount", selection: $amount.amount,
-                                   options: amountOptions,
+                                   options: amount.unit.wheelOptions(including: amount.amount),
                                    display: { amount.unit.displayAmount($0) + " " + amount.unit.label(for: $0) },
                                    width: 130)
                 let units = food.serving.unit.compatibleUnits
                 if units.count > 1 {
-                    Picker("Unit", selection: Binding(get: { amount.unit }, set: { newUnit in
-                        let converted = amount.unit.convert(amount.amount, to: newUnit) ?? newUnit.defaultAmount
-                        let snapped = (converted / newUnit.step).rounded() * newUnit.step
-                        amount = ServingSize(amount: snapped.clamped(to: newUnit.step...newUnit.maxAmount), unit: newUnit)
-                    })) {
+                    Picker("Unit", selection: Binding(get: { amount.unit }, set: { amount = amount.converted(to: $0) })) {
                         ForEach(units) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
@@ -529,7 +510,7 @@ struct AddFoodSheet: View {
                 }
                 macroTiles(preview, valueSize: 20)
                 Button(action: confirmAmount) {
-                    Label(isAddMode ? "Add to Meal" : "Save Amount", systemImage: isAddMode ? "plus" : "checkmark")
+                    Label("Add to Meal", systemImage: "plus")
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(.black)
                         .padding(13)
@@ -543,38 +524,16 @@ struct AddFoodSheet: View {
         }
     }
 
-    /// The unit's notches, largest first, plus the current amount when a food
-    /// card's stepper left it between notches.
-    private var amountOptions: [Double] {
-        let unit = amount.unit
-        var values = Array(stride(from: unit.maxAmount, through: unit.step, by: -unit.step))
-        // The wheel needs the exact value as a tag: a stepper can leave an
-        // amount a hair off a notch (3.500009 tsp), which then stands in for it.
-        if let near = values.firstIndex(where: { abs($0 - amount.amount) < 0.0001 }) {
-            values[near] = amount.amount
-        } else {
-            values.append(amount.amount)
-            values.sort(by: >)
-        }
-        return values
-    }
-
     private func confirmAmount() {
         guard let food = amountFood, amount.amount > 0 else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        switch mode {
-        case .changeAmount(let item):
-            onAmountChanged(item.id, amount)
+        onAdd(MealFood(food: food, amount: amount))
+        addedFoodIds.insert(food.id)
+        if amountReturnsToHistory {
+            query = ""
+            go(.history)
+        } else {
             dismiss()
-        case .add, .editEntry:
-            onAdd(MealFood(food: food, amount: amount))
-            addedFoodIds.insert(food.id)
-            if amountReturnsToHistory {
-                query = ""
-                go(.history)
-            } else {
-                dismiss()
-            }
         }
     }
 }

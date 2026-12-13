@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// One meal slot's editor (full-screen cover). Fixed header: the meal's
-/// name, its targets, the gap per macro and the running total. Below it the
-/// food cards scroll. Cancel discards the draft; Save writes it.
+/// name, its targets over their status chips, and the Meal Total card (the
+/// gap per macro, then the total). Below it the food cards scroll, each set
+/// by its serving. Cancel discards the draft; Save writes it.
 struct MealEditorView: View {
 
     let slot: Int
@@ -24,13 +25,11 @@ struct MealEditorView: View {
     private enum SheetRoute: Identifiable {
         case add
         case editFood(MealFood)
-        case amount(MealFood)
 
         var id: String {
             switch self {
             case .add: return "add"
             case .editFood(let f): return "edit-\(f.id)"
-            case .amount(let f): return "amount-\(f.id)"
             }
         }
     }
@@ -90,7 +89,9 @@ struct MealEditorView: View {
                 }
             } else {
                 VStack(spacing: 0) {
-                    header
+                    // Its natural height: offered less, the header's labels
+                    // shrink (minimumScaleFactor) before the food list gives way.
+                    header.fixedSize(horizontal: false, vertical: true)
                     foods
                     if !usesSystemBars { footer }
                 }
@@ -115,10 +116,6 @@ struct MealEditorView: View {
                 .padding(12)
                 .background(settings.fgColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            Text("MEAL \(slot + 1) OF \(mealPlan.targets?.mealCount ?? slot + 1)")
-                .font(.system(size: 12, weight: .bold))
-                .kerning(0.6)
-                .foregroundStyle(MealStyle.secondary)
             TextField("", text: $draft.name, prompt: Text("Enter Meal Name").foregroundColor(MealStyle.tertiary))
                 .font(.system(size: isSplit ? 28 : 30, weight: .bold))
                 .foregroundStyle(.white)
@@ -126,7 +123,7 @@ struct MealEditorView: View {
                 .autocapitalization(.words)
                 .submitLabel(.done)
                 .focused($nameFocused)
-                .accessibilityLabel("Meal name")
+                .accessibilityLabel("Meal \(slot + 1) name")
                 .onChange(of: draft.name) { _, newValue in
                     if newValue.count > Validation.maxNameLength {
                         draft.name = String(newValue.prefix(Validation.maxNameLength))
@@ -134,7 +131,10 @@ struct MealEditorView: View {
                 }
             HStack(spacing: 8) {
                 Color.clear.frame(width: 32, height: 32)
-                Text("Meal Targets")
+                // The slot number lives here, not in a caption of its own:
+                // the header stays put, so every line it spends is a line
+                // less for the food cards.
+                Text("Meal \(slot + 1) Targets")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(MealStyle.secondary)
                     .frame(maxWidth: .infinity)
@@ -150,58 +150,65 @@ struct MealEditorView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Edit meal targets")
             }
-            .padding(.top, 4)
+            // Each target over its status chip. Inset like the cards' contents
+            // (no fill, so the inset is only alignment), so these columns, the
+            // Meal Total card's and every food card's line up.
             HStack(alignment: .top, spacing: 8) {
                 ForEach(MacroKind.allCases) { kind in
                     let s = status[kind.rawValue]
-                    let color = settings.mealStatusColor(s.onTarget)
-                    VStack(spacing: 5) {
+                    VStack(spacing: 6) {
                         Text(kind.format(target[kind]))
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(MealStyle.secondary)
-                        MacroGapLabel(kind: kind, gap: s.gap, color: color)
-                        MacroStatusChip(text: kind.chipLabel, color: color, minWidth: 50, fontSize: 13)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        MacroStatusChip(text: kind.chipLabel, color: settings.mealStatusColor(s.onTarget),
+                                        minWidth: 50, fontSize: 13)
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(kind.title) target \(kind.format(target[kind]))")
-                    .accessibilityValue(s.gap == 0 ? "on target" : "\(kind.formatSigned(Double(s.gap))), \(s.onTarget ? "on target" : "off target")")
+                    .accessibilityValue(s.onTarget ? "on target" : "off target")
                 }
             }
-            VStack(spacing: 6) {
-                HStack(spacing: 8) {
+            .padding(.horizontal, 14)
+            VStack(spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
                     ForEach(MacroKind.allCases) { kind in
-                        Text(kind.format(draft.totals[kind]))
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(settings.mealStatusColor(status[kind.rawValue].onTarget))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .frame(maxWidth: .infinity)
+                        let s = status[kind.rawValue]
+                        VStack(spacing: 6) {
+                            MacroGapLabel(kind: kind, gap: s.gap, color: settings.mealStatusColor(s.onTarget),
+                                          size: 14, saysDirection: true)
+                            Text(kind.format(draft.totals[kind]))
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .accessibilityElement(children: .combine)
                     }
                 }
                 HStack(spacing: 8) {
                     Rectangle().fill(MealStyle.faint).frame(height: 1)
                     Text("Meal Total")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
                         .fixedSize()
                     Rectangle().fill(MealStyle.faint).frame(height: 1)
                 }
             }
-            .padding(10)
-            .background(MealStyle.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .accessibilityElement(children: .combine)
+            .mealCard(padding: 14)
             .padding(.top, 4)
             if !isSplit {
                 HStack(spacing: 8) {
                     ForEach(MacroKind.allCases) { _ in
-                        Image(systemName: "chevron.up")
-                            .font(.system(size: 12, weight: .heavy))
-                            .foregroundStyle(MealStyle.tertiary)
+                        ChevronIcon(width: 18)
                             .frame(maxWidth: .infinity)
                     }
                 }
-                .accessibilityHidden(true)
+                .padding(.horizontal, 14)
+                .padding(.top, 2)
             }
         }
         .padding(isTwoColumn ? 24 : 16)
@@ -256,8 +263,7 @@ struct MealEditorView: View {
                                          count: isTwoColumn ? 2 : 1), spacing: 14) {
                     ForEach($draft.foods) { $food in
                         FoodCardView(food: $food, mealStatus: status,
-                                     onEdit: { openEdit(food) },
-                                     onAmount: { sheet = .amount(food) })
+                                     onEdit: { openEdit(food) })
                     }
                 }
                 .padding(isTwoColumn ? 24 : 16)
@@ -367,11 +373,6 @@ struct MealEditorView: View {
                          onFoodUpdated: applyLibraryEdit,
                          onCopyEdited: { edited in
                              if let i = draft.foods.firstIndex(where: { $0.id == edited.id }) { draft.foods[i] = edited }
-                         })
-        case .amount(let food):
-            AddFoodSheet(mode: .changeAmount(food),
-                         onAmountChanged: { id, amount in
-                             if let i = draft.foods.firstIndex(where: { $0.id == id }) { draft.foods[i].amount = amount }
                          })
         }
     }

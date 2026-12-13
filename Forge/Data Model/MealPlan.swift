@@ -79,6 +79,21 @@ enum ServingUnit: String, Codable, CaseIterable, Identifiable {
         let r = (amount * 100).rounded() / 100
         return r == r.rounded() ? String(Int(r)) : String(r)
     }
+
+    /// An amount wheel's rows, largest first: every notch from `maxAmount`
+    /// down to one step. A wheel needs its selection among its rows, so
+    /// `current` stands in for the notch it is a hair off (3.500009 tsp), or
+    /// is added between notches (an amount set before the editor had a wheel).
+    func wheelOptions(including current: Double) -> [Double] {
+        var values = Array(stride(from: maxAmount, through: step, by: -step))
+        if let near = values.firstIndex(where: { abs($0 - current) < 0.0001 }) {
+            values[near] = current
+        } else {
+            values.append(current)
+            values.sort(by: >)
+        }
+        return values
+    }
 }
 
 /// An amount in a unit: a food's serving size, or how much of it goes in a meal.
@@ -90,6 +105,14 @@ struct ServingSize: Codable, Equatable, Hashable {
     var display: String {
         let shown = unit.displayAmount(amount)
         return shown + " " + unit.label(for: Double(shown) ?? amount)
+    }
+
+    /// About the same quantity in `other`, on that unit's nearest notch
+    /// (1 cup → 235 ml); unchanged when the units don't convert.
+    func converted(to other: ServingUnit) -> ServingSize {
+        guard let exact = unit.convert(amount, to: other) else { return self }
+        let snapped = (exact / other.step).rounded() * other.step
+        return ServingSize(amount: snapped.clamped(to: other.step...other.maxAmount), unit: other)
     }
 }
 
@@ -149,22 +172,6 @@ struct MealFood: Identifiable, Codable, Equatable {
             amount = food.serving
         }
         serving = food.serving
-    }
-
-    /// One tap on this food's stepper for `kind`: moves that macro by its
-    /// step by rescaling the amount, keeping the amount's unit. False (and no
-    /// change) when the food has none of that macro, or the amount is already 0.
-    @discardableResult
-    mutating func step(_ kind: MacroKind, direction: Int) -> Bool {
-        let per = perServing[kind]
-        guard per > 0, serving.amount > 0 else { return false }
-        let current = macros[kind].rounded()
-        let target = max(0, current + Double(direction) * kind.foodStep)
-        guard target != current else { return false }
-        let inServingUnit = target / per * serving.amount
-        guard let converted = serving.unit.convert(inServingUnit, to: amount.unit) else { return false }
-        amount.amount = converted
-        return true
     }
 }
 

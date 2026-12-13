@@ -287,10 +287,7 @@ struct SetMealTargetsView: View {
         return VStack(spacing: 18) {
             VStack(spacing: 10) {
                 if !isSplit {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 26, weight: .heavy))
-                        .foregroundStyle(.white)
-                        .accessibilityHidden(true)
+                    ChevronIcon(pointsDown: true, width: 28)
                 }
                 Text("Daily Targets")
                     .font(.system(size: 20, weight: .bold))
