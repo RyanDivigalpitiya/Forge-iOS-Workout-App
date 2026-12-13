@@ -52,6 +52,23 @@ struct MealTargetsCalculatorTests {
         #expect(daily.macros.fat == 90)
     }
 
+    @Test func proteinAndFatOverTheTargetIsReported() {
+        let daily = MealTargetsCalculator.daily(for: example(goal: .lose, rate: 2, weightLbs: 300, proteinPerLb: 1.5))
+        #expect(daily.macros.carbs == 0)
+        #expect(daily.proteinAndFatExcess == daily.macros.protein * 4 + daily.macros.fat * 9 - daily.macros.calories)
+        #expect(daily.proteinAndFatExcess > 0)
+        #expect(MealTargetsCalculator.daily(for: example()).proteinAndFatExcess == 0)
+    }
+
+    @Test func storedTargetsMissingAFieldStillDecode() throws {
+        let json = #"{"mealCount":3,"weightLbs":180,"heightCm":180,"ratePerWeekLbs":1,"proteinPerLb":1,"meals":[]}"#
+        let decoded = try JSONDecoder().decode(MealTargetsSettings.self, from: Data(json.utf8))
+        #expect(decoded.mealCount == 3)
+        #expect(decoded.goal == .maintain)
+        let wrongType = #"{"mealCount":"three"}"#
+        #expect(throws: (any Error).self) { try JSONDecoder().decode(MealTargetsSettings.self, from: Data(wrongType.utf8)) }
+    }
+
     @Test func carbsNeverGoNegative() {
         let daily = MealTargetsCalculator.daily(for: example(goal: .lose, rate: 2, weightLbs: 120, heightCm: 150, proteinPerLb: 2))
         #expect(daily.macros.carbs >= 0)

@@ -22,15 +22,19 @@ struct MealPlansView: View {
 
     /// Open Duo, wide: list beside the selected meal.
     private var showsDetailBeside: Bool { width >= 760 }
+    /// `selectedSlot`, kept inside the plan when the meal count drops.
+    private var currentSlot: Int { min(selectedSlot, max(0, mealPlan.meals.count - 1)) }
 
     var body: some View {
         Group {
             if mealPlan.targets == nil {
                 VStack(spacing: 0) {
                     if let error = mealPlan.loadError { errorBanner(error).padding(16) }
-                    MealEmptyState(title: "Set your targets first",
-                                   message: "Forge works out your daily calories and macros from your weight, height and weekly goal, then splits them across your meals.",
-                                   buttonTitle: "Set Meal Targets",
+                    MealEmptyState(title: mealPlan.targetsUnreadable ? "Meal targets unavailable" : "Set your targets first",
+                                   message: mealPlan.targetsUnreadable
+                                       ? "Your saved meal targets couldn't be read, so Meal Plans won't change them or your meals."
+                                       : "Forge works out your daily calories and macros from your weight, height and weekly goal, then splits them across your meals.",
+                                   buttonTitle: mealPlan.targetsUnreadable ? nil : "Set Meal Targets",
                                    buttonSymbol: "slider.horizontal.3",
                                    action: { targetsActive = true }) {
                         HStack(alignment: .bottom, spacing: 18) {
@@ -65,8 +69,8 @@ struct MealPlansView: View {
                 }
                 if barsAreVertical && showsDetailBeside {
                     ToolbarItem(placement: .bottomBar) {
-                        Button { editing = EditingSlot(slot: selectedSlot) } label: {
-                            Label(mealPlan.meal(at: selectedSlot) == nil ? "Plan Meal" : "Edit Meal",
+                        Button { editing = EditingSlot(slot: currentSlot) } label: {
+                            Label(mealPlan.meal(at: currentSlot) == nil ? "Plan Meal" : "Edit Meal",
                                   systemImage: "pencil")
                         }
                         .buttonStyle(.borderedProminent)
@@ -201,7 +205,7 @@ struct MealPlansView: View {
     @ViewBuilder
     private func slotCard(_ slot: Int) -> some View {
         let target = mealPlan.mealTarget(at: slot) ?? .zero
-        let selected = showsDetailBeside && selectedSlot == slot
+        let selected = showsDetailBeside && currentSlot == slot
         if let meal = mealPlan.meal(at: slot) {
             let totals = meal.totals
             let statuses = MacroKind.allCases.map { MealTargetsCalculator.status(total: totals[$0], target: target[$0], kind: $0) }
@@ -308,7 +312,7 @@ struct MealPlansView: View {
 
     @ViewBuilder
     private var detail: some View {
-        let slot = min(selectedSlot, max(0, mealPlan.meals.count - 1))
+        let slot = currentSlot
         let target = mealPlan.mealTarget(at: slot) ?? .zero
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {

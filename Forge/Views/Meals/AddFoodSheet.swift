@@ -388,7 +388,14 @@ struct AddFoodSheet: View {
                             .frame(width: 76)
                     }
                     Picker("Serving unit", selection: Binding(get: { entry.serving.unit }, set: { newUnit in
-                        entry.serving = ServingSize(amount: newUnit.defaultAmount, unit: newUnit)
+                        // Same kind of unit: convert (170 g → 6 oz), so flipping
+                        // units never quietly changes what the macros are for.
+                        if let converted = entry.serving.unit.convert(entry.serving.amount, to: newUnit) {
+                            let snapped = (converted / newUnit.step).rounded() * newUnit.step
+                            entry.serving = ServingSize(amount: snapped.clamped(to: newUnit.step...newUnit.maxAmount), unit: newUnit)
+                        } else {
+                            entry.serving = ServingSize(amount: newUnit.defaultAmount, unit: newUnit)
+                        }
                     })) {
                         ForEach(ServingUnit.allCases) { Text($0.rawValue).tag($0) }
                     }
@@ -541,7 +548,11 @@ struct AddFoodSheet: View {
     private var amountOptions: [Double] {
         let unit = amount.unit
         var values = Array(stride(from: unit.maxAmount, through: unit.step, by: -unit.step))
-        if !values.contains(where: { abs($0 - amount.amount) < 0.0001 }) {
+        // The wheel needs the exact value as a tag: a stepper can leave an
+        // amount a hair off a notch (3.500009 tsp), which then stands in for it.
+        if let near = values.firstIndex(where: { abs($0 - amount.amount) < 0.0001 }) {
+            values[near] = amount.amount
+        } else {
             values.append(amount.amount)
             values.sort(by: >)
         }

@@ -29,8 +29,14 @@ final class MealPlanViewModel: ObservableObject {
         self.targets = load(MealTargetsSettings.self, key: Self.targetsKey)
         self.meals = load([Meal?].self, key: Self.planKey) ?? []
         self.library = load([Food].self, key: Self.libraryKey) ?? []
-        syncSlots()
+        // Unreadable targets: leave the plan exactly as loaded (trimming it to
+        // zero slots and saving would write over a good plan).
+        if !targetsUnreadable { syncSlots() }
     }
+
+    /// The stored targets exist but couldn't be decoded. Nothing that would
+    /// replace them (or the plan sized by them) is allowed until fixed.
+    var targetsUnreadable: Bool { unreadableKeys.contains(Self.targetsKey) }
 
     // MARK: - derived
 
@@ -63,6 +69,10 @@ final class MealPlanViewModel: ObservableObject {
     /// First visit: targets from the latest weigh-in and saved height.
     func startTargetsIfNeeded(weightLbs: Double?, heightCm: Double?) {
         guard targets == nil else { return }
+        guard !targetsUnreadable else {
+            Log.debug("[MealPlans] not starting new targets: the stored ones couldn't be read")
+            return
+        }
         targets = .starting(weightLbs: weightLbs, heightCm: heightCm)
         syncSlots()
         saveAll()
@@ -71,7 +81,8 @@ final class MealPlanViewModel: ObservableObject {
     /// Steps 1–3 other than the meal count. Locked meals keep their values;
     /// the unlocked ones re-split what's left.
     func updateInputs(_ change: (inout MealTargetsSettings) -> Void) {
-        guard var t = targets else { return }
+        guard let before = targets else { return }
+        var t = before
         let count = t.mealCount
         change(&t)
         t.mealCount = count
@@ -79,6 +90,9 @@ final class MealPlanViewModel: ObservableObject {
         t.heightCm = t.heightCm.clamped(to: MealTargetsSettings.heightCmRange)
         t.ratePerWeekLbs = t.ratePerWeekLbs.clamped(to: MealTargetsSettings.rateRange)
         t.proteinPerLb = t.proteinPerLb.clamped(to: MealTargetsSettings.proteinPerLbRange)
+        // Nothing changed (a stepper at its limit): don't re-split, which
+        // would undo hand-tuned unlocked meals.
+        guard t != before else { return }
         t.meals = MealTargetsCalculator.resplit(daily: MealTargetsCalculator.daily(for: t).macros, meals: t.meals)
         targets = t
         save(targets, key: Self.targetsKey)
@@ -121,7 +135,8 @@ final class MealPlanViewModel: ObservableObject {
         guard meals.indices.contains(slot) else { return }
         var cleaned = meal
         cleaned.name = Validation.trimmedName(meal.name) ?? ""
-        meals[slot] = cleaned
+        // No name and no food is nothing planned, not an empty plan.
+        meals[slot] = (cleaned.name.isEmpty && cleaned.foods.isEmpty) ? nil : cleaned
         markUsed(cleaned.foods.map(\.foodId))
         save(meals, key: Self.planKey)
     }
@@ -268,8 +283,8 @@ extension MealPlanViewModel {
             Food(name: "Banana", serving: ServingSize(amount: 1, unit: .piece), perServing: Macros(calories: 105, protein: 1, carbs: 27, fat: 0)),
             Food(name: "Peanut Butter", serving: ServingSize(amount: 2, unit: .tbsp), perServing: Macros(calories: 190, protein: 8, carbs: 7, fat: 16)),
             Food(name: "Salmon", serving: ServingSize(amount: 100, unit: .g), perServing: Macros(calories: 208, protein: 20, carbs: 0, fat: 13)),
-            Food(name: "Potato, baked", serving: ServingSize(amount: 100, unit: .g), perServing: Macros(calories: 93, protein: 2.5, carbs: 21, fat: 0.1)),
-            Food(name: "Broccoli", serving: ServingSize(amount: 1, unit: .cup), perServing: Macros(calories: 31, protein: 2.5, carbs: 6, fat: 0.3)),
+            Food(name: "Potato, baked", serving: ServingSize(amount: 100, unit: .g), perServing: Macros(calories: 93, protein: 2, carbs: 21, fat: 0)),
+            Food(name: "Broccoli", serving: ServingSize(amount: 1, unit: .cup), perServing: Macros(calories: 31, protein: 3, carbs: 6, fat: 0)),
             Food(name: "Honey", serving: ServingSize(amount: 1, unit: .tbsp), perServing: Macros(calories: 60, protein: 0, carbs: 15, fat: 0)),
             Food(name: "Greek Yogurt, plain", serving: ServingSize(amount: 170, unit: .g), perServing: Macros(calories: 100, protein: 17, carbs: 6, fat: 0))
         ]

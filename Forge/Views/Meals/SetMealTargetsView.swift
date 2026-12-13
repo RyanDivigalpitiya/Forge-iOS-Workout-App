@@ -265,8 +265,8 @@ struct SetMealTargetsView: View {
                 .minimumScaleFactor(0.8)
                 if t.goal != .maintain {
                     StepperCapsule(label: "weekly rate",
-                                   canDecrease: rateStep(t, by: -1) != t.ratePerWeekLbs,
-                                   canIncrease: rateStep(t, by: 1) != t.ratePerWeekLbs,
+                                   canDecrease: rateStep(t, by: -1) < t.ratePerWeekLbs - 0.001,
+                                   canIncrease: rateStep(t, by: 1) > t.ratePerWeekLbs + 0.001,
                                    onMinus: { let r = rateStep(t, by: -1); mealPlan.updateInputs { $0.ratePerWeekLbs = r } },
                                    onPlus: { let r = rateStep(t, by: 1); mealPlan.updateInputs { $0.ratePerWeekLbs = r } })
                         .frame(width: 76)
@@ -288,8 +288,8 @@ struct SetMealTargetsView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 StepperCapsule(label: "protein per \(unit.shortLabel)",
-                               canDecrease: proteinStep(t, by: -1) != t.proteinPerLb,
-                               canIncrease: proteinStep(t, by: 1) != t.proteinPerLb,
+                               canDecrease: proteinStep(t, by: -1) < t.proteinPerLb - 0.0001,
+                               canIncrease: proteinStep(t, by: 1) > t.proteinPerLb + 0.0001,
                                onMinus: { let p = proteinStep(t, by: -1); mealPlan.updateInputs { $0.proteinPerLb = p } },
                                onPlus: { let p = proteinStep(t, by: 1); mealPlan.updateInputs { $0.proteinPerLb = p } })
                     .frame(width: 76)
@@ -521,6 +521,9 @@ struct SetMealTargetsView: View {
             note += sign + Int(abs(daily.adjustment)).formatted() + " to \(t.goal == .gain ? "gain" : "lose") \(rate) a week"
         }
         if daily.floored { note += " · raised to the 1,500 cal minimum" }
+        if daily.proteinAndFatExcess > 0 {
+            note += ". Protein and fat alone come to \(Int(daily.proteinAndFatExcess).formatted()) cal over the target, so carbs are 0: lower the protein goal or the weekly loss"
+        }
         return note
     }
 

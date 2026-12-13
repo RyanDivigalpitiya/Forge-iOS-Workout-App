@@ -1,6 +1,6 @@
 # Meal Plans — dev plan
 
-**Status (2026-12-13):** built on `meal-plans` (phases 1–6 done, phase 7 QA done in simulators: iPhone 17 Pro, SE 3rd gen, iPhone Duo closed / open wide / open tall). 196 unit tests pass; Debug builds warning-free with Xcode 27.2 and 27.3 beta, including a signed device build. Waiting on Ryan's check on his Duo, then merge into `dev`. Departures from this plan found during QA are in CLAUDE.md → Meal Plans (step 1 uses stepper readouts, not wheels; the removed-slot guard; the closed-Duo sheet inset).
+**Status (2026-12-13):** built on `meal-plans` (phases 1–6 done, phase 7 QA done in simulators: iPhone 17 Pro, SE 3rd gen, iPhone Duo closed / open wide / open tall). 201 unit tests pass; Debug builds warning-free with Xcode 27.2 and 27.3 beta, including a signed device build. Waiting on Ryan's check on his Duo, then merge into `dev`. Departures from this plan found during QA are in CLAUDE.md → Meal Plans (step 1 uses stepper readouts, not wheels; the removed-slot guard; the closed-Duo sheet inset).
 
 **Design canvas:** https://claude.ai/artifact/9h6RBfQyWVrFnCJ82g5uxe (pages: iPhone, iPhone Duo, Parts). The Set Meal Targets, Meal and Add Food screens are working prototypes: their steppers, locks, tabs and deletes respond in Play.
 

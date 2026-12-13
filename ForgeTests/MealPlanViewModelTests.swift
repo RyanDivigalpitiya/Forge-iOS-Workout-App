@@ -157,6 +157,44 @@ final class MealPlanViewModelTests {
         #expect(vm.search("").count == 3)
     }
 
+    @Test func unreadableTargetsNeverCostThePlan() throws {
+        let food = Food(name: "Rice", serving: ServingSize(amount: 1, unit: .cup), perServing: .zero)
+        let plan: [Meal?] = [Meal(name: "Lunch", foods: [MealFood(food: food, amount: ServingSize(amount: 1, unit: .cup))]), nil]
+        let planData = try JSONEncoder().encode(plan)
+        let garbage = Data("{\"mealCount\":\"four\"}".utf8)
+        testDefaults.set(planData, forKey: MealPlanViewModel.planKey)
+        testDefaults.set(garbage, forKey: MealPlanViewModel.targetsKey)
+
+        let vm = MealPlanViewModel(userDefaults: testDefaults)
+        #expect(vm.targetsUnreadable)
+        #expect(vm.loadError != nil)
+        #expect(vm.meals.count == 2, "the plan is kept as loaded, not trimmed to zero slots")
+        vm.startTargetsIfNeeded(weightLbs: 150, heightCm: nil)
+        #expect(vm.targets == nil, "no new targets over unreadable ones")
+        #expect(testDefaults.data(forKey: MealPlanViewModel.planKey) == planData)
+        #expect(testDefaults.data(forKey: MealPlanViewModel.targetsKey) == garbage)
+    }
+
+    @Test func aStepperAtItsLimitDoesNotUndoHandTunedMeals() {
+        let vm = started()
+        vm.adjustMealTarget(slot: 0, kind: .protein, direction: 1)
+        let tuned = vm.targets
+        vm.updateInputs { $0.ratePerWeekLbs = $0.ratePerWeekLbs }
+        vm.updateInputs { $0.proteinPerLb = 99 }   // clamps to 2.0: a real change
+        #expect(vm.targets != tuned)
+        let clamped = vm.targets
+        vm.updateInputs { $0.proteinPerLb = 99 }   // already at the limit: no change
+        #expect(vm.targets == clamped)
+    }
+
+    @Test func savingANamelessEmptyMealLeavesTheSlotEmpty() {
+        let vm = started()
+        vm.saveMeal(Meal(name: "   "), at: 0)
+        #expect(vm.meal(at: 0) == nil)
+        vm.saveMeal(Meal(name: "Snack"), at: 1)
+        #expect(vm.meal(at: 1)?.name == "Snack")
+    }
+
     @Test func unreadableDataIsReportedAndNeverOverwritten() {
         let garbage = Data("not json".utf8)
         testDefaults.set(garbage, forKey: MealPlanViewModel.libraryKey)

@@ -25,6 +25,9 @@ enum MealTargetsCalculator {
         var adjustment: Double
         /// True when the goal asked for less than the floor.
         var floored: Bool
+        /// Calories by which protein and fat alone exceed the target (carbs
+        /// are then 0 and the macros add up to more than the calories); 0 normally.
+        var proteinAndFatExcess: Double = 0
     }
 
     /// Mifflin–St Jeor for a man, × activity, ± the weekly goal; protein per lb,
@@ -39,11 +42,13 @@ enum MealTargetsCalculator {
         if floored { calories = calorieFloor }
         let protein = (s.proteinPerLb * s.weightLbs).rounded()
         let fat = max((calories * fatShareOfCalories / 9).rounded(), (fatFloorPerLb * s.weightLbs).rounded())
-        let carbs = max(0, ((calories - protein * 4 - fat * 9) / 4).rounded())
+        let left = calories - protein * 4 - fat * 9
+        let carbs = max(0, (left / 4).rounded())
         return Daily(macros: Macros(calories: calories, protein: protein, carbs: carbs, fat: fat),
                      maintenance: (tdee / 10).rounded() * 10,
                      adjustment: adjustment,
-                     floored: floored)
+                     floored: floored,
+                     proteinAndFatExcess: max(0, -left))
     }
 
     /// Splits `total` into `n` parts in whole notches; leftover notches go to
