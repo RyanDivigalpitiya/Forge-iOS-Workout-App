@@ -384,9 +384,36 @@ final class MealPlanViewModel: ObservableObject {
         return nil
     }
 
-    /// Saves a food picked from a database (Health Canada's list, or a scanned
-    /// Open Food Facts product). A food from the same source already saved is
-    /// used instead, so the library never holds it twice.
+    /// Scanned Food's Save: updates the saved food it was opened from (a scan
+    /// of a food already in the library), or the one saved before under the
+    /// same source; else adds it. Its values are this visit's either way, and
+    /// every meal using it follows (`updateFood`).
+    @discardableResult
+    func saveScannedFood(_ food: Food) -> Food {
+        let existing = library.firstIndex { $0.id == food.id } ?? food.source.flatMap { source in
+            library.firstIndex { $0.source?.database == source.database && $0.source?.code == source.code }
+        }
+        guard let index = existing else {
+            var saved = food
+            saved.name = Validation.trimmedFoodName(food.name) ?? food.name
+            library.append(saved)
+            save(library, key: Self.libraryKey)
+            return saved
+        }
+        var updated = library[index]
+        updated.name = food.name
+        updated.serving = food.serving
+        updated.perServing = food.perServing
+        updated.weights = food.weights
+        updated.source = food.source
+        updated.barcode = food.barcode ?? updated.barcode
+        updateFood(updated)
+        return self.food(id: updated.id) ?? updated
+    }
+
+    /// Saves a food picked from a database (Health Canada's list). A food from
+    /// the same source already saved is used instead, so the library never
+    /// holds it twice.
     @discardableResult
     func saveDatabaseFood(_ food: Food) -> Food {
         if let source = food.source,

@@ -4,10 +4,10 @@ import UniformTypeIdentifiers
 /// Settings → Sources: where Meal Plans' numbers come from. Health Canada's
 /// licence asks for this credit and a link to the licence; Open Food Facts'
 /// (the ODbL) for its notice, links, and the bundled product list itself on
-/// offer; the calorie formula is cited so the targets can be checked.
+/// offer; USDA asks to be cited; the calorie formula is cited so the targets
+/// can be checked.
 struct MealDataSourcesView: View {
     @EnvironmentObject var settings: GlobalSettings
-    @ObservedObject private var barcodes = BarcodeDatabase.shared
 
     private static let mifflinURL = URL(string: "https://doi.org/10.1093/ajcn/51.2.241")!
 
@@ -54,6 +54,16 @@ struct MealDataSourcesView: View {
                 }
                 .foregroundColor(settings.fgColor)
                 .listRowBackground(GlobalSettings.shared.bgColor)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("USDA FoodData Central, branded foods")
+                        .fontWeight(.bold)
+                    Text("U.S. Department of Agriculture, Agricultural Research Service. FoodData Central. Public domain.")
+                }
+                .foregroundColor(.white)
+                .listRowBackground(GlobalSettings.shared.bgColor)
+                Link("fdc.nal.usda.gov", destination: BarcodeDatabase.usdaURL)
+                    .foregroundColor(settings.fgColor)
+                    .listRowBackground(GlobalSettings.shared.bgColor)
             } header: {
                 Text("Packaged Foods")
             } footer: {
@@ -84,20 +94,31 @@ struct MealDataSourcesView: View {
         .background(.black)
         .navigationTitle("Sources")
         .navigationBarTitleTextColor(settings.fgColor)
-        .onAppear { barcodes.loadIfNeeded() }
     }
 
     private var packagedFootnote: String {
-        let list: String
-        switch barcodes.state {
-        case .loaded(let index):
-            list = "a copy of Open Food Facts\u{2019} \(index.count.formatted()) products sold in Canada, as exported on \(BarcodeScanStage.exportDateText(index.exportDate)),"
-        case .failed(let message):
-            list = "a copy of Open Food Facts\u{2019} products sold in Canada (\(message))"
-        case .notLoaded, .loading:
-            list = "a copy of Open Food Facts\u{2019} products sold in Canada"
+        var lists: [String] = []
+        var problems: [String] = []
+        for slot in BarcodeDatabase.slots {
+            switch slot {
+            case .open(let list):
+                let date = BarcodeScanStage.exportDateText(list.exportDate)
+                switch list.source {
+                case .openFoodFacts:
+                    lists.append("Open Food Facts\u{2019} \(list.count.formatted()) products sold in Canada (exported \(date))")
+                case .usdaBrandedFoods:
+                    lists.append("USDA\u{2019}s \(list.count.formatted()) US branded foods (released \(date))")
+                case .canadianNutrientFile:
+                    break
+                }
+            case .failed(_, let message):
+                problems.append(message)
+            }
         }
-        return "Scan Barcode looks up \(list) kept on this phone, so nothing you scan leaves it; it updates with the app. Its contributors are volunteers: check a product\u{2019}s numbers against its label. The list is shared under the same licence, and Share sends the copy this phone has. Forge isn\u{2019}t affiliated with or endorsed by Open Food Facts."
+        let kept = lists.isEmpty ? "" : "Scan Barcode looks up copies of " + lists.joined(separator: " and ")
+            + ", kept on this phone; they update with the app. "
+        return kept + problems.map { $0 + " " }.joined()
+            + "A barcode neither has is looked up on Open Food Facts online, which receives only the barcode. Open Food Facts\u{2019} contributors are volunteers: check a product\u{2019}s numbers against its label. Their list is shared under the same licence, and Share sends the copy this phone has. Forge isn\u{2019}t affiliated with or endorsed by Open Food Facts or USDA."
     }
 }
 
@@ -106,7 +127,7 @@ struct MealDataSourcesView: View {
 private struct BundledProductList: Transferable {
     static var transferRepresentation: some TransferRepresentation {
         DataRepresentation(exportedContentType: .utf8TabSeparatedText) { _ in
-            try BarcodeDatabase.bundledFile()
+            try BarcodeDatabase.openFoodFactsText()
         }
         .suggestedFileName("open-food-facts-canada.tsv")
     }

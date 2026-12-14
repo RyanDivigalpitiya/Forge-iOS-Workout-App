@@ -43,6 +43,9 @@
 		FCB0DE000000000000C0000B /* FoodDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000C0000C /* FoodDatabase.swift */; };
 		FCB0DE000000000000C0000D /* Barcode.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000C0000E /* Barcode.swift */; };
 		FCB0DE000000000000C0000F /* BarcodeDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000C00010 /* BarcodeDatabase.swift */; };
+		FCB0DE000000000000C00011 /* OpenFoodFactsLookup.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000C00012 /* OpenFoodFactsLookup.swift */; };
+		FCB0DE000000000000C00016 /* off-canada.fbl in Resources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000C00014 /* off-canada.fbl */; };
+		FCB0DE000000000000C00017 /* usda-branded.fbl in Resources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000C00015 /* usda-branded.fbl */; };
 		FCB0DE000000000000BA0001 /* BodyWeightEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000BA0002 /* BodyWeightEntry.swift */; };
 		FCB0DE000000000000BA0003 /* BodyWeightViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000BA0004 /* BodyWeightViewModel.swift */; };
 		FCB0DE000000000000BA0005 /* WeightUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0DE000000000000BA0006 /* WeightUnit.swift */; };
@@ -141,6 +144,9 @@
 		FCB0DE000000000000C0000C /* FoodDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoodDatabase.swift; sourceTree = "<group>"; };
 		FCB0DE000000000000C0000E /* Barcode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Barcode.swift; sourceTree = "<group>"; };
 		FCB0DE000000000000C00010 /* BarcodeDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BarcodeDatabase.swift; sourceTree = "<group>"; };
+		FCB0DE000000000000C00012 /* OpenFoodFactsLookup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenFoodFactsLookup.swift; sourceTree = "<group>"; };
+		FCB0DE000000000000C00014 /* off-canada.fbl */ = {isa = PBXFileReference; lastKnownFileType = file; path = "off-canada.fbl"; sourceTree = "<group>"; };
+		FCB0DE000000000000C00015 /* usda-branded.fbl */ = {isa = PBXFileReference; lastKnownFileType = file; path = "usda-branded.fbl"; sourceTree = "<group>"; };
 		FCB0DE000000000000BA0002 /* BodyWeightEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyWeightEntry.swift; sourceTree = "<group>"; };
 		FCB0DE000000000000BA0004 /* BodyWeightViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyWeightViewModel.swift; sourceTree = "<group>"; };
 		FCB0DE000000000000BA0006 /* WeightUnit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeightUnit.swift; sourceTree = "<group>"; };
@@ -199,6 +205,15 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		FCB0DE000000000000C00013 /* Barcode Lists */ = {
+			isa = PBXGroup;
+			children = (
+				FCB0DE000000000000C00014 /* off-canada.fbl */,
+				FCB0DE000000000000C00015 /* usda-branded.fbl */,
+			);
+			path = "Barcode Lists";
+			sourceTree = "<group>";
+		};
 		F1D4BC612F8C1424003835CB /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
@@ -242,6 +257,7 @@
 				F1F850792A4924810093EE01 /* Views */,
 				F1F850972A4958270093EE01 /* UI Support */,
 				F1F8506C2A4920AD0093EE01 /* Assets.xcassets */,
+				FCB0DE000000000000C00013 /* Barcode Lists */,
 				F1F8506E2A4920AD0093EE01 /* Forge.entitlements */,
 				F10F00032F8579A300FAE979 /* Info.plist */,
 				F1F8506F2A4920AD0093EE01 /* Preview Content */,
@@ -277,6 +293,7 @@
 				FCB0DE000000000000C0000A /* MealPlanViewModel.swift */,
 				FCB0DE000000000000C0000C /* FoodDatabase.swift */,
 				FCB0DE000000000000C00010 /* BarcodeDatabase.swift */,
+				FCB0DE000000000000C00012 /* OpenFoodFactsLookup.swift */,
 				F1F8508F2A493E460093EE01 /* TestingViewModel.playground */,
 			);
 			path = "View Model";
@@ -480,6 +497,8 @@
 				F1F850902A49400C0093EE01 /* Launch Screen.storyboard in Resources */,
 				F1F850712A4920AD0093EE01 /* Preview Assets.xcassets in Resources */,
 				F1F8506D2A4920AD0093EE01 /* Assets.xcassets in Resources */,
+				FCB0DE000000000000C00016 /* off-canada.fbl in Resources */,
+				FCB0DE000000000000C00017 /* usda-branded.fbl in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -545,6 +564,7 @@
 				FCB0DE000000000000C0000B /* FoodDatabase.swift in Sources */,
 				FCB0DE000000000000C0000D /* Barcode.swift in Sources */,
 				FCB0DE000000000000C0000F /* BarcodeDatabase.swift in Sources */,
+				FCB0DE000000000000C00011 /* OpenFoodFactsLookup.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

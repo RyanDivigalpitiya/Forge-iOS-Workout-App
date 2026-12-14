@@ -192,13 +192,15 @@ struct FoodSource: Codable, Equatable, Hashable {
     enum Database: String, Codable {
         /// Health Canada's Canadian Nutrient File (Add Food's search).
         case canadianNutrientFile
-        /// Open Food Facts' Canadian products (Scan Barcode).
+        /// Open Food Facts (Scan Barcode: the bundled Canadian list, or online).
         case openFoodFacts
+        /// USDA FoodData Central's branded foods (Scan Barcode).
+        case usdaBrandedFoods
     }
 
     var database: Database
     /// The food's code in that database (CNF Food_Code, e.g. "842"; for Open
-    /// Food Facts the barcode zero-padded to 14 digits).
+    /// Food Facts and USDA the barcode zero-padded to 14 digits).
     var code: String
     /// Calories or macros changed in Edit Entry since it was added: shown as
     /// "based on" the source, no longer the source's own values.
@@ -209,18 +211,23 @@ struct FoodSource: Codable, Equatable, Hashable {
         switch database {
         case .canadianNutrientFile: return "Health Canada"
         case .openFoodFacts: return "Open Food Facts"
+        case .usdaBrandedFoods: return "USDA"
         }
     }
 
     /// "Health Canada" / "Based on Health Canada".
     var label: String { edited ? "Based on \(publisher)" : publisher }
 
+    /// "Health Canada’s" / "Open Food Facts’".
+    var possessive: String { publisher + (publisher.hasSuffix("s") ? "\u{2019}" : "\u{2019}s") }
+
     /// Under Edit Entry's macros: whose values these are.
     var valuesNote: String {
-        if edited { return "Changed from \(publisher)\u{2019}s values" }
+        if edited { return "Changed from \(possessive) values" }
         switch database {
         case .canadianNutrientFile: return "Health Canada\u{2019}s values (Canadian Nutrient File)"
         case .openFoodFacts: return "Open Food Facts\u{2019} values (from the label)"
+        case .usdaBrandedFoods: return "USDA\u{2019}s values (from the label)"
         }
     }
 }

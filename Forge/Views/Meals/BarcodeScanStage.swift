@@ -4,17 +4,18 @@ import Vision
 import VisionKit
 
 /// Add Food's Scan Barcode stage: the camera reads a package's barcode (or
-/// it's typed), and it's looked up in the saved foods first, then in the
-/// bundled copy of Open Food Facts' Canadian products. Nothing leaves the
-/// phone. A find goes to Choose Amount; a product that isn't listed, or is
-/// listed without calories and macros, goes to New Entry with the barcode
-/// kept, so the next scan finds the food made there.
+/// it's typed), and it's looked up in the saved foods first, then
+/// `BarcodeDatabase.lookUp`: the bundled Open Food Facts (Canada) and USDA
+/// lists, then Open Food Facts online. The screen doesn't say where it is
+/// looking (Ryan, 2026-12-13: seamless). A find goes to Choose Amount; a
+/// product that isn't found, or is found without calories and macros, goes
+/// to New Entry with the barcode kept, so the next scan finds that food.
 struct BarcodeScanStage: View {
 
     enum Outcome {
         /// A saved food with this barcode.
         case saved(Food)
-        /// Open Food Facts' product, as a food not saved yet.
+        /// A product from a list or online, as a food not saved yet.
         case product(BarcodeDatabase.Product, Food)
         /// Nothing usable: make it in New Entry under this barcode.
         case newEntry(name: String, barcode: String)
@@ -24,13 +25,13 @@ struct BarcodeScanStage: View {
 
     @EnvironmentObject var mealPlan: MealPlanViewModel
     @EnvironmentObject var settings: GlobalSettings
-    @ObservedObject private var database = BarcodeDatabase.shared
 
     @State private var camera: CameraState = .checking
     /// What the last scan found, shown in the camera's place until Scan Again.
     @State private var result: ScanResult?
-    /// Keys read while the list was still loading.
-    @State private var pendingKeys: [String]?
+    /// The lookup under way (online it can take a few seconds); stopped if
+    /// the stage closes, so it can't open Choose Amount afterwards.
+    @State private var lookup: Task<Void, Never>?
     /// A new camera (and a fresh read) for each Scan Again.
     @State private var attempt = 0
     @State private var typed = ""
@@ -43,9 +44,10 @@ struct BarcodeScanStage: View {
     }
 
     enum ScanResult: Equatable {
-        case notFound(key: String)
-        case noValues(BarcodeDatabase.Product)
-        case listFailed(key: String)
+        /// `problems`: a list that couldn't be read, or an online check that
+        /// couldn't be made; it may have been there.
+        case notFound(key: String, problems: [String])
+        case noValues(BarcodeDatabase.Product, problems: [String])
     }
 
     var body: some View {
@@ -53,6 +55,10 @@ struct BarcodeScanStage: View {
             Group {
                 if let result {
                     resultCard(result)
+                } else if lookup != nil && camera != .ready {
+                    ProgressView("Looking it up\u{2026}")
+                        .tint(.white)
+                        .foregroundStyle(MealStyle.secondary)
                 } else if isTyping && camera != .ready {
                     // Typing: the no-camera message was read already, and on
                     // a small phone the keyboard leaves no room for it.
@@ -66,9 +72,7 @@ struct BarcodeScanStage: View {
             footer
         }
         .task { await checkCamera() }
-        .onAppear { database.loadIfNeeded() }
-        .onChange(of: database.index?.count) { _, _ in resolvePending() }
-        .onChange(of: databaseFailure) { _, _ in resolvePending() }
+        .onDisappear { lookup?.cancel() }
     }
 
     // MARK: - camera
@@ -88,7 +92,7 @@ struct BarcodeScanStage: View {
                     camera = .failed(message)
                 })
                 .id(attempt)
-                Text(pendingKeys == nil ? "Point the camera at the barcode" : "Looking it up\u{2026}")
+                Text(lookup == nil ? "Point the camera at the barcode" : "Looking it up\u{2026}")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(10)
@@ -175,8 +179,8 @@ struct BarcodeScanStage: View {
                         .background(settings.fgColor, in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .disabled(typed.isEmpty)
-                .opacity(typed.isEmpty ? 0.4 : 1)
+                .disabled(typed.isEmpty || lookup != nil)
+                .opacity(typed.isEmpty || lookup != nil ? 0.4 : 1)
             }
             .mealCard(padding: 12, fill: MealStyle.raised)
             if let typedProblem {
@@ -198,39 +202,15 @@ struct BarcodeScanStage: View {
         lookUp(Barcode.keys(for: typed, symbology: .unknown))
     }
 
-    // MARK: - the list's state
+    // MARK: - credit
 
-    private var databaseFailure: String? {
-        if case .failed(let message) = database.state { return message }
-        return nil
-    }
-
-    @ViewBuilder
+    /// Open Food Facts' licence asks for its notice where its data is used.
     private var footer: some View {
-        VStack(spacing: 4) {
-            switch database.state {
-            case .notLoaded, .loading:
-                HStack(spacing: 8) {
-                    ProgressView()
-                    Text("Loading Open Food Facts\u{2019} products\u{2026}")
-                }
-                .font(.system(size: 13))
-                .foregroundStyle(MealStyle.secondary)
-            case .failed(let message):
-                Label(message, systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(settings.fgColor)
-            case .loaded(let index):
-                Text("Looks up \(index.count.formatted()) products sold in Canada, from Open Food Facts (\(Self.exportDateText(index.exportDate))), kept on this phone.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(MealStyle.secondary)
-            }
-            Text(BarcodeDatabase.attribution)
-                .font(.system(size: 11))
-                .foregroundStyle(MealStyle.tertiary)
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
+        Text(BarcodeDatabase.attribution)
+            .font(.system(size: 11))
+            .foregroundStyle(MealStyle.tertiary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
     }
 
     /// "2026-12-12" → "December 12, 2026".
@@ -260,45 +240,26 @@ struct BarcodeScanStage: View {
             onOutcome(.saved(food))
             return
         }
-        switch database.state {
-        case .loaded(let index):
-            resolve(keys, in: index)
-        case .failed:
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
-            result = .listFailed(key: first)
-        case .notLoaded, .loading:
-            pendingKeys = keys
+        lookup = Task {
+            let outcome = await BarcodeDatabase.lookUp(keys)
+            guard !Task.isCancelled else { return }
+            lookup = nil
+            switch outcome {
+            case .found(let product):
+                if let food = BarcodeDatabase.food(from: product) {
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    onOutcome(.product(product, food))
+                } else {
+                    result = .noValues(product, problems: [])
+                }
+            case .noValues(let product, let problems):
+                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                result = .noValues(product, problems: problems)
+            case .notFound(let problems):
+                UINotificationFeedbackGenerator().notificationOccurred(problems.isEmpty ? .warning : .error)
+                result = .notFound(key: first, problems: problems)
+            }
         }
-    }
-
-    private func resolvePending() {
-        guard let keys = pendingKeys else { return }
-        switch database.state {
-        case .loaded(let index):
-            pendingKeys = nil
-            resolve(keys, in: index)
-        case .failed:
-            pendingKeys = nil
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
-            result = .listFailed(key: keys[0])
-        case .notLoaded, .loading:
-            break
-        }
-    }
-
-    private func resolve(_ keys: [String], in index: BarcodeDatabase.Index) {
-        guard let product = index.product(forKeys: keys) else {
-            UINotificationFeedbackGenerator().notificationOccurred(.warning)
-            result = .notFound(key: keys[0])
-            return
-        }
-        guard let food = BarcodeDatabase.food(from: product) else {
-            UINotificationFeedbackGenerator().notificationOccurred(.warning)
-            result = .noValues(product)
-            return
-        }
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        onOutcome(.product(product, food))
     }
 
     private func scanAgain() {
@@ -313,22 +274,21 @@ struct BarcodeScanStage: View {
     @ViewBuilder
     private func resultCard(_ result: ScanResult) -> some View {
         switch result {
-        case .notFound(let key):
-            resultLayout(title: "Not in Open Food Facts",
+        case .notFound(let key, let problems):
+            resultLayout(title: "No product found",
                          detail: "Barcode \(Barcode.display(key))",
-                         message: "Forge\u{2019}s copy of Open Food Facts\u{2019} Canadian products doesn\u{2019}t have it. Make it in New Entry from the label, and scanning it again will find it.",
+                         message: problems.isEmpty
+                            ? "Make it in New Entry from the label, and scanning it again will find it."
+                            : problems.joined(separator: " ")
+                                + " Scan it again later, or make it in New Entry from the label.",
                          newEntryName: "", key: key)
-        case .noValues(let product):
-            resultLayout(title: product.displayName.isEmpty ? "No calories or macros" : product.displayName,
+        case .noValues(let product, let problems):
+            resultLayout(title: product.hasName ? product.displayName : "No calories or macros",
                          detail: "Barcode \(Barcode.display(product.code))",
-                         message: "Open Food Facts lists it, but not all of its calories, protein, carbs and fat. Copy them from the label in New Entry, and scanning it again will find it.",
-                         newEntryName: product.displayName, key: product.code)
-        case .listFailed(let key):
-            resultLayout(title: "Couldn\u{2019}t look it up",
-                         detail: "Barcode \(Barcode.display(key))",
-                         message: (databaseFailure ?? "Open Food Facts\u{2019} product list couldn\u{2019}t be read.")
-                            + " You can still make it in New Entry.",
-                         newEntryName: "", key: key)
+                         message: "It\u{2019}s listed, but not with all of its calories, protein, carbs and fat."
+                            + (problems.isEmpty ? "" : " " + problems.joined(separator: " "))
+                            + " Copy them from the label in New Entry, and scanning it again will find it.",
+                         newEntryName: product.hasName ? product.displayName : "", key: product.code)
         }
     }
 
