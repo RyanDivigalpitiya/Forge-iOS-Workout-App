@@ -1,2 +1,5 @@
 # Xcode user-specific state (scheme management, breakpoints, window positions)
 xcuserdata/
+
+# Claude working memory (device-local session notes; see /wipe-and-continue)
+Claude/working-memory/

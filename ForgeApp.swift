@@ -30,6 +30,7 @@ struct ForgeApp: App {
                 .environmentObject(ExerciseViewModel())
                 .environmentObject(BodyWeightViewModel())
                 .environmentObject(ProgressPhotosViewModel())
+                .environmentObject(MealPlanViewModel())
                 .environmentObject(healthManager)
                 .environmentObject(GlobalSettings.shared)
                 .environment(\.colorScheme, .dark)
